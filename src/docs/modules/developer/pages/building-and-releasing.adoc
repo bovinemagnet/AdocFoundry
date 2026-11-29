@@ -173,6 +173,7 @@ The job checks the result with `codesign --verify`, `spctl` and `stapler validat
 
 |`windows`
 |For x64 and ARM64: an MSI from `cargo wix`, and a portable zip with the four executables, the licence, the dictionaries' licence (`licenses/SCOWL.txt`), the third-party notices (`licenses/THIRD-PARTY-NOTICES.txt`) and the README.
+It also makes `adocfoundry-cli-<version>-windows-<arch>.zip`, `adoc-mcp-<version>-windows-<arch>.zip` and `adoc-ls-<version>-windows-<arch>.zip`, each holding the one executable and `licenses/` (#806).
 The MSI installs both too, as `licenses\SCOWL.txt` and `licenses\THIRD-PARTY-NOTICES.txt` beside `LICENSE.txt`.
 The four executables are signed through Azure Artifact Signing (formerly Trusted Signing, `azure/artifact-signing-action`) before `cargo wix` builds the MSI, which is signed too.
 The job checks every signature with `Get-AuthenticodeSignature`.
@@ -324,7 +325,7 @@ Without an identity, it signs ad hoc.
 
 === The smoke test
 
-The `smoke` job runs `packaging/smoke-test.py <bin-dir> [--no-app]` on each platform's downloaded artefacts before `publish`: the mounted DMG on macOS, the unpacked zip on Windows and the unpacked deb on Linux.
+The `smoke` job runs `packaging/smoke-test.py <bin-dir> [--no-app] [--only <binary>[,<binary>…]]` on each platform's downloaded artefacts before `publish`: the mounted DMG on macOS, the unpacked zip on Windows and the unpacked deb on Linux.
 It checks:
 
 * that the dictionaries' licence ships with the binaries (`licenses/SCOWL.txt` beside them, in the app bundle's `Resources/licenses/`, or in `share/doc/adocfoundry/`) and holds the SCOWL copyright notice
@@ -333,6 +334,11 @@ It checks:
 * a PDF export of the reference article by `adocfoundry-cli`
 * the initialise and shutdown of `adoc-ls` and `adoc-mcp`
 * that the application stays up for 15 seconds on a fixture workspace
+
+On Windows the `smoke` job also unpacks the x64 `adocfoundry-cli` and `adoc-mcp` zips and runs the script on each with `--only <name>`.
+`--only` checks just the binaries named: the licence and notices, `--version`, the CLI's exports for `adocfoundry-cli`, and the server's initialise for `adoc-mcp`.
+With `--expect-signed` it checks only those executables' signatures, and on macOS the Gatekeeper check of the app only when `adocfoundry` is among them.
+The app's zip is found by a case-sensitive match, since Windows would otherwise match `AdocFoundry-*.zip` to `adocfoundry-cli-*.zip` too.
 
 The application is not launched on Linux, because the hosted runners have no GPU for its Vulkan renderer (`--no-app`); it is checked by hand there.
 

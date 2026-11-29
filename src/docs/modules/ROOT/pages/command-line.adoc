@@ -1453,6 +1453,7 @@ The archives attached to each release contain the binary for Linux, macOS and Wi
 In a Linux CI container, use the musl archive for Alpine, RHEL 8 or 9 and Amazon Linux 2, which have no glibc 2.35 or later.
 Either archive works on Ubuntu 22.04 and later and Debian 12 and later.
 See xref:getting-started.adoc#linux-command-line[the command line on Linux].
+On Windows, use `adocfoundry-cli-<version>-windows-<arch>.zip`; see xref:getting-started.adoc#windows-command-line[the command line on Windows].
 
 [source,sh]
 ----

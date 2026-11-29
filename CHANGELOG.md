@@ -4,6 +4,10 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ## Unreleased
 
+### Added
+
+- The Windows command line on its own (#806): each release attaches `adocfoundry-cli-<version>-windows-x64.zip` and `-windows-arm64.zip`, and `adoc-mcp-<version>-windows-<arch>.zip` likewise, each holding the signed executable and the licences, as `adoc-ls` already had. A build tool on Windows no longer downloads the whole application to get the CLI. Each release unpacks the x64 zips and tries them before it is published.
+
 ### Fixed
 
 - A publication profile whose `component` names no version (`component = "demo"`) exports the component's latest version, as `--component demo` and Antora read it (#817); it failed with "no Antora component `demo` in the workspace" unless the component was unversioned. The same holds for PDF, Word, Kindle, EPUB and DocBook profiles, and for the MCP server's `export_pdf`, `export_docx`, `export_kindle`, `export_epub` and `export_docbook` given a `component`.

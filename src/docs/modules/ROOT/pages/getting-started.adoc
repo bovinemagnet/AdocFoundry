@@ -77,6 +77,25 @@ scoop uninstall adocfoundry
 Releases built with the project's signing credentials have Authenticode signatures on the executables and the MSI, so SmartScreen does not warn.
 Unsigned releases (every release up to 0.2.1) make SmartScreen ask before running them: choose *More info*, then *Run anyway*.
 
+[#windows-command-line]
+==== The command line on Windows
+
+Each release also attaches archives of the command-line tool alone, for x64 and ARM64.
+
+* `adocfoundry-cli-<version>-windows-<arch>.zip` holds `adocfoundry-cli.exe` and a `licenses/` folder with `SCOWL.txt` and `THIRD-PARTY-NOTICES.txt`.
+* `adoc-mcp-<version>-windows-<arch>.zip` holds `adoc-mcp.exe` and the same `licenses/` folder.
+* `adoc-ls-<version>-windows-<arch>.zip` holds `adoc-ls.exe` and the same `licenses/` folder.
+
+The executables are signed when the release was built with the project's signing credentials.
+Each archive is listed in the release's `SHA256SUMS`.
+
+To install one, unpack it and put the folder holding the `.exe` on the `PATH`.
+
+[source,pwsh]
+----
+Expand-Archive adocfoundry-cli-<version>-windows-x64.zip -DestinationPath $env:LOCALAPPDATA\adocfoundry-cli
+----
+
 === Linux
 
 Packages are built for x86_64 and aarch64.

@@ -4,7 +4,10 @@ shipped with them, each one's --version, a PDF export from the CLI, the language
 initialise and shutdown, and the app staying up on a fixture workspace.
 
 usage: packaging/smoke-test.py <directory with the binaries> [--no-app] [--expect-signed]
-                               [--expect-version <version>]
+                               [--expect-version <version>] [--only <binary>[,<binary>…]]
+
+With --only just the binaries named are checked, for an archive holding some of them, such as
+the standalone Windows CLI zip (#806); without it, every one in BINARIES.
 
 With --expect-version every binary's --version must give exactly that version, the tag's, so a
 package never reports another release than it is published as.
@@ -59,8 +62,8 @@ def version_reported(name, stdout, expected):
     return expected is None or words[1] == expected
 
 
-def versions(directory, expected=None):
-    for name in BINARIES:
+def versions(directory, expected=None, names=None):
+    for name in names or BINARIES:
         output = subprocess.run(
             [binary(directory, name), "--version"],
             capture_output=True, text=True, timeout=TIMEOUT,
@@ -209,12 +212,14 @@ def run_quietly(command):
     return output.returncode, output.stdout + output.stderr
 
 
-def signature_problems(directory, platform=sys.platform, run=run_quietly):
-    """What is wrong with the signatures of the binaries in `directory`: empty when every one
-    is signed as a release must be. `run` runs a command, giving its status and output."""
+def signature_problems(directory, platform=sys.platform, run=run_quietly, names=None):
+    """What is wrong with the signatures of the binaries `names` (every one by default) in
+    `directory`: empty when every one is signed as a release must be. `run` runs a command,
+    giving its status and output."""
+    names = names or BINARIES
     problems = []
     if platform == "darwin":
-        for name in BINARIES:
+        for name in names:
             path = os.path.join(directory, name)
             status, output = run(["codesign", "--verify", "--strict", "--verbose=2", path])
             if status != 0:
@@ -225,13 +230,14 @@ def signature_problems(directory, platform=sys.platform, run=run_quietly):
                 problems.append(f"{name}: not signed with a Developer ID")
             if "runtime" not in output:
                 problems.append(f"{name}: no hardened runtime")
-        # The binaries are in AdocFoundry.app/Contents/MacOS.
-        bundle = os.path.dirname(os.path.dirname(os.path.abspath(directory)))
-        status, output = run(["spctl", "--assess", "--type", "execute", "-vv", bundle])
-        if status != 0:
-            problems.append(f"Gatekeeper rejects {bundle}: {output.strip()}")
+        # The binaries are in AdocFoundry.app/Contents/MacOS, when the app is among them.
+        if "adocfoundry" in names:
+            bundle = os.path.dirname(os.path.dirname(os.path.abspath(directory)))
+            status, output = run(["spctl", "--assess", "--type", "execute", "-vv", bundle])
+            if status != 0:
+                problems.append(f"Gatekeeper rejects {bundle}: {output.strip()}")
     elif platform == "win32":
-        for name in BINARIES:
+        for name in names:
             path = os.path.join(directory, name + ".exe")
             status, output = run(["powershell", "-NoProfile", "-Command",
                                   f"(Get-AuthenticodeSignature -LiteralPath '{path}').Status"])
@@ -242,19 +248,31 @@ def signature_problems(directory, platform=sys.platform, run=run_quietly):
     return problems
 
 
-def signatures(directory):
-    problems = signature_problems(directory)
+def signatures(directory, names):
+    problems = signature_problems(directory, names=names)
     for problem in problems:
         print(f"  {problem}")
     check(not problems, "the binaries are signed")
+
+
+def selected(argv):
+    """The binaries `argv` asks to check: those --only names, in BINARIES' order, else all."""
+    if "--only" not in argv:
+        return BINARIES
+    at = argv.index("--only") + 1
+    names = argv[at].split(",") if at < len(argv) else []
+    if not names or any(name not in BINARIES for name in names):
+        sys.exit(__doc__)
+    return [name for name in BINARIES if name in names]
 
 
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     directory = sys.argv[1]
+    names = selected(sys.argv)
     if "--expect-signed" in sys.argv:
-        signatures(directory)
+        signatures(directory, names)
     expected = None
     if "--expect-version" in sys.argv:
         at = sys.argv.index("--expect-version") + 1
@@ -263,13 +281,16 @@ def main():
         expected = sys.argv[at]
     licence(directory)
     notices(directory)
-    versions(directory, expected)
-    pdf_export(directory)
-    docx_export(directory)
-    kindle_export(directory)
-    language_server(directory)
-    mcp_server(directory)
-    if "--no-app" not in sys.argv:
+    versions(directory, expected, names)
+    if "adocfoundry-cli" in names:
+        pdf_export(directory)
+        docx_export(directory)
+        kindle_export(directory)
+    if "adoc-ls" in names:
+        language_server(directory)
+    if "adoc-mcp" in names:
+        mcp_server(directory)
+    if "adocfoundry" in names and "--no-app" not in sys.argv:
         app(directory)
 
 
