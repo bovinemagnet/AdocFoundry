@@ -307,6 +307,9 @@ jobs:
           Compress-Archive -Path "$bin/adocfoundry.exe","$bin/adocfoundry-cli.exe","$bin/adoc-ls.exe","$bin/adoc-mcp.exe",LICENSE,README.md,$licenses `
             -DestinationPath "dist/AdocFoundry-$version-windows-${{ matrix.arch }}.zip"
           Compress-Archive -Path "$bin/adoc-ls.exe",$licenses -DestinationPath "dist/adoc-ls-$version-windows-${{ matrix.arch }}.zip"
+          # The CLI and the MCP server alone too, as on Linux and macOS, for build tools (#806).
+          Compress-Archive -Path "$bin/adocfoundry-cli.exe",$licenses -DestinationPath "dist/adocfoundry-cli-$version-windows-${{ matrix.arch }}.zip"
+          Compress-Archive -Path "$bin/adoc-mcp.exe",$licenses -DestinationPath "dist/adoc-mcp-$version-windows-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-${{ matrix.arch }}
@@ -600,7 +603,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Expand-Archive -Path (Get-ChildItem artefacts/AdocFoundry-*.zip).FullName -DestinationPath unpacked
+          # The app's zip by a case-sensitive match: Windows matches names regardless of case, so
+          # `AdocFoundry-*.zip` would also take the CLI's own zip, adocfoundry-cli-*.zip (#806).
+          $zip = Get-ChildItem artefacts/*.zip | Where-Object { $_.Name -clike "AdocFoundry-*" }
+          Expand-Archive -Path $zip.FullName -DestinationPath unpacked
           "BIN=$PWD/unpacked" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Unpack (Linux)
         if: runner.os == 'Linux'
@@ -624,6 +630,20 @@ jobs:
           else
             python3 packaging/smoke-test.py "$BIN" "${signed[@]}" "${expected[@]}"
           fi
+      # The CLI's and the MCP server's own zips (#806), each holding one executable.
+      - name: Smoke test (standalone zips)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          signed=()
+          if [[ "$SIGNED" == "true" ]]; then signed=(--expect-signed); fi
+          expected=()
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then expected=(--expect-version "${GITHUB_REF_NAME#v}"); fi
+          for name in adocfoundry-cli adoc-mcp; do
+            zips=(artefacts/"$name"-*-windows-x64.zip)
+            pwsh -NoProfile -Command "Expand-Archive -LiteralPath '${zips[0]}' -DestinationPath 'standalone/$name'"
+            python3 packaging/smoke-test.py "standalone/$name" --only "$name" "${signed[@]}" "${expected[@]}"
+          done
       # The AppImage carries the tools as the deb does.
       - name: Smoke test (AppImage)
         if: runner.os == 'Linux'

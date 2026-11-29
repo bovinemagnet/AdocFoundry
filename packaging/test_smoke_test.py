@@ -72,6 +72,35 @@ class SignatureChecks(unittest.TestCase):
         self.assertEqual(len(smoke_test.signature_problems("bin", "linux", runner({}))), 1)
 
 
+class OnlyChecks(unittest.TestCase):
+    def test_every_binary_is_checked_unless_some_are_named(self):
+        self.assertEqual(smoke_test.selected(["smoke-test.py", "bin"]), smoke_test.BINARIES)
+        self.assertEqual(smoke_test.selected(["smoke-test.py", "bin", "--only", "adocfoundry-cli"]),
+                         ["adocfoundry-cli"])
+        self.assertEqual(
+            smoke_test.selected(["smoke-test.py", "bin", "--only", "adoc-mcp,adoc-ls"]),
+            ["adoc-ls", "adoc-mcp"],
+        )
+
+    def test_only_known_binaries_may_be_named(self):
+        for argv in (["--only"], ["--only", "adoc-cli"], ["--only", ""]):
+            with self.assertRaises(SystemExit):
+                smoke_test.selected(["smoke-test.py", "bin"] + argv)
+
+    def test_only_the_named_binaries_signatures_are_checked(self):
+        # A standalone zip (#806) holds one executable, and on macOS no app bundle.
+        unsigned = runner({("powershell", "-NoProfile"): (0, "NotSigned\n")})
+        problems = smoke_test.signature_problems("bin", "win32", unsigned, ["adocfoundry-cli"])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("adocfoundry-cli.exe"), problems)
+        run = runner({
+            ("codesign", "--display"): (0, "Authority=Developer ID Application: Someone (TEAM)\n"
+                                           "flags=0x10000(runtime)"),
+        })
+        self.assertEqual(smoke_test.signature_problems("bin", "darwin", run, ["adoc-mcp"]), [])
+        self.assertFalse(any(call[0] == "spctl" for call in run.calls), run.calls)
+
+
 class LicenceChecks(unittest.TestCase):
     def package(self, binaries, licence):
         """A temporary package with its binaries' folder at `binaries` and, unless None, the

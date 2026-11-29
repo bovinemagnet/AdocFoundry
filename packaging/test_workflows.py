@@ -170,6 +170,28 @@ class ReleaseWaitsForCi(unittest.TestCase):
         self.assertIn("smoke-musl", needs(publish))
         self.assertIn("needs.smoke-musl.result == 'success'", "\n".join(publish))
 
+    def test_the_windows_cli_and_mcp_server_have_zips_of_their_own(self):
+        # #806: a build tool downloads the CLI alone, as on Linux and macOS, not the whole app.
+        # Each zip holds the signed executable and the licences, and is tried before publishing.
+        release = jobs(read("release.yml"))
+        windows = "\n".join(release["windows"])
+        for name in ("adocfoundry-cli", "adoc-mcp", "adoc-ls"):
+            self.assertIn(
+                f'Compress-Archive -Path "$bin/{name}.exe",$licenses '
+                f'-DestinationPath "dist/{name}-$version-windows-${{{{ matrix.arch }}}}.zip"',
+                windows,
+            )
+        # Zipped after signing, so the zips hold the signed executables.
+        self.assertLess(windows.index("- name: Sign the executables"), windows.index("adocfoundry-cli-$version-windows"))
+        smoke = "\n".join(release["smoke"])
+        self.assertIn("for name in adocfoundry-cli adoc-mcp; do", smoke)
+        self.assertIn('zips=(artefacts/"$name"-*-windows-x64.zip)', smoke)
+        self.assertIn('--only "$name"', smoke)
+        # Windows matches names regardless of case, so the app's zip is found case-sensitively,
+        # never `AdocFoundry-*.zip`, which would take adocfoundry-cli-*.zip too.
+        self.assertNotIn("artefacts/AdocFoundry-*.zip", smoke)
+        self.assertIn('Where-Object { $_.Name -clike "AdocFoundry-*" }', smoke)
+
     def test_the_flatpak_runtimes_are_writable_before_the_build(self):
         # The image's runtimes lie in its lower layer, where flatpak cannot move their folders:
         # once Flathub published newer ones, updating them failed with "Invalid cross-device
