@@ -277,7 +277,7 @@ impl Engine {
             .map(|css| resolve("the stylesheet", css))
             .transpose()?;
         Ok(EpubExportArgs {
-            target: profile_target(&profile.content, root),
+            target: profile_target(&profile.content, root, &self.workspace.antora),
             output,
             attributes: profile.attributes.clone(),
             title: profile.title.clone(),

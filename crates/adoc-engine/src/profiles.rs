@@ -177,7 +177,7 @@ impl Engine {
             .first()
             .ok_or_else(|| EngineError::Refused("no workspace is open".to_owned()))?;
         let resolve = |path: &str| crate::normalize_path(&root.join(path));
-        let target = profile_target(&profile.content, root);
+        let target = profile_target(&profile.content, root, &self.workspace.antora);
         let output = resolve(
             profile
                 .output
@@ -266,7 +266,7 @@ impl Engine {
             )));
         }
         Ok(DocxExportArgs {
-            target: profile_target(&profile.content, root),
+            target: profile_target(&profile.content, root, &self.workspace.antora),
             output,
             attributes: profile.attributes.clone(),
             paper: profile.paper,
@@ -368,21 +368,45 @@ impl Engine {
     }
 }
 
-/// What `content` names, its paths resolved against `root`.
-pub(crate) fn profile_target(content: &ProfileContent, root: &Path) -> ExportTarget {
+/// What `content` names, its paths resolved against `root`, a component through
+/// [`component_target`].
+pub(crate) fn profile_target(
+    content: &ProfileContent,
+    root: &Path,
+    antora: &adoc_antora::AntoraCatalog,
+) -> ExportTarget {
     let resolve = |path: &str| crate::normalize_path(&root.join(path));
     match content {
         ProfileContent::Page(page) => ExportTarget::File(resolve(page)),
-        ProfileContent::Component(spec) => {
-            let (name, version) = match spec.split_once('@') {
-                Some((version, name)) => (name.to_owned(), Some(version.to_owned())),
-                None => (spec.clone(), None),
-            };
-            ExportTarget::Component { name, version }
-        }
+        ProfileContent::Component(spec) => component_target(spec, antora),
         ProfileContent::Navigation(files) => {
             ExportTarget::Navigation(files.iter().map(|file| resolve(file)).collect())
         }
+    }
+}
+
+/// The component version `spec` names, as `name` or `version@name`: without a version, the
+/// component's latest in `antora`, as Antora reads a coordinate without one (#817). The
+/// versionless (`~`) version, and a component not in the catalog, have no version.
+fn component_target(spec: &str, antora: &adoc_antora::AntoraCatalog) -> ExportTarget {
+    let (name, version) = match spec.split_once('@') {
+        Some((version, name)) => (name.to_owned(), Some(version.to_owned())),
+        None => (
+            spec.to_owned(),
+            antora
+                .latest_version(spec)
+                .and_then(|latest| latest.version.clone()),
+        ),
+    };
+    ExportTarget::Component { name, version }
+}
+
+impl Engine {
+    /// The component version `spec` names, as `name` or `version@name`, a name alone being
+    /// the component's latest version.
+    #[must_use]
+    pub fn component_target(&self, spec: &str) -> ExportTarget {
+        component_target(spec, &self.workspace.antora)
     }
 }
 

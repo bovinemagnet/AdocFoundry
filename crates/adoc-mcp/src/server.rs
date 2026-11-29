@@ -1350,11 +1350,8 @@ impl Server {
                     ExportTarget::Page(state.open(&path)?.0)
                 }
                 (None, Some(component)) => {
-                    let (version, name) = match component.split_once('@') {
-                        Some((version, name)) => (Some(version.to_owned()), name.to_owned()),
-                        None => (None, component.clone()),
-                    };
-                    ExportTarget::Component { name, version }
+                    // A name alone is the component's latest version (#817).
+                    state.engine.component_target(component)
                 }
                 _ => return Err(Failure::invalid("give either a `path` or a `component`")),
             };
@@ -1424,12 +1421,9 @@ impl Server {
                     )
                 }
                 (None, None, Some(component)) => {
-                    let (version, name) = match component.split_once('@') {
-                        Some((version, name)) => (Some(version.to_owned()), name.to_owned()),
-                        None => (None, component.clone()),
-                    };
+                    // A name alone is the component's latest version (#817).
                     KindleExportArgs::new(
-                        ExportTarget::Component { name, version },
+                        state.engine.component_target(component),
                         KindleFormat::default(),
                         PathBuf::new(),
                     )
@@ -1484,14 +1478,8 @@ impl Server {
                     DocBookExportArgs::new(ExportTarget::Page(state.open(&path)?.0), PathBuf::new())
                 }
                 (None, None, Some(component)) => {
-                    let (version, name) = match component.split_once('@') {
-                        Some((version, name)) => (Some(version.to_owned()), name.to_owned()),
-                        None => (None, component.clone()),
-                    };
-                    DocBookExportArgs::new(
-                        ExportTarget::Component { name, version },
-                        PathBuf::new(),
-                    )
+                    // A name alone is the component's latest version (#817).
+                    DocBookExportArgs::new(state.engine.component_target(component), PathBuf::new())
                 }
                 _ => {
                     return Err(Failure::invalid(
@@ -1540,11 +1528,8 @@ impl Server {
                     EpubExportArgs::new(ExportTarget::Page(state.open(&path)?.0), PathBuf::new())
                 }
                 (None, None, Some(component)) => {
-                    let (version, name) = match component.split_once('@') {
-                        Some((version, name)) => (Some(version.to_owned()), name.to_owned()),
-                        None => (None, component.clone()),
-                    };
-                    EpubExportArgs::new(ExportTarget::Component { name, version }, PathBuf::new())
+                    // A name alone is the component's latest version (#817).
+                    EpubExportArgs::new(state.engine.component_target(component), PathBuf::new())
                 }
                 _ => {
                     return Err(Failure::invalid(
@@ -1589,11 +1574,8 @@ impl Server {
                     docx_args(ExportTarget::Page(state.open(&path)?.0))
                 }
                 (None, None, Some(component)) => {
-                    let (version, name) = match component.split_once('@') {
-                        Some((version, name)) => (Some(version.to_owned()), name.to_owned()),
-                        None => (None, component.clone()),
-                    };
-                    docx_args(ExportTarget::Component { name, version })
+                    // A name alone is the component's latest version (#817).
+                    docx_args(state.engine.component_target(component))
                 }
                 _ => {
                     return Err(Failure::invalid(

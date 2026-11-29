@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- A publication profile whose `component` names no version (`component = "demo"`) exports the component's latest version, as `--component demo` and Antora read it (#817); it failed with "no Antora component `demo` in the workspace" unless the component was unversioned. The same holds for PDF, Word, Kindle, EPUB and DocBook profiles, and for the MCP server's `export_pdf`, `export_docx`, `export_kindle`, `export_epub` and `export_docbook` given a `component`.
+
 ## 0.16.0 — 2026-11-26
 
 ### Added

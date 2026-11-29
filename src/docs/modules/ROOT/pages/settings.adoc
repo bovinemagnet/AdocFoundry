@@ -1145,7 +1145,7 @@ An unknown key, or an output whose extension disagrees with `format`, is reporte
 A profile has exactly one of these.
 
 * `page`, a page.
-* `component`, a component version as `version@name` or `name`.
+* `component`, a component version as `version@name` or `name` for its latest version.
 * `nav`, an array of navigation files.
 
 It may also have these keys.
@@ -1231,7 +1231,7 @@ Otherwise the export fails and writes nothing.
 A profile has exactly one of these.
 
 * `page`, a page.
-* `component`, a component version as `version@name` or `name`.
+* `component`, a component version as `version@name` or `name` for its latest version.
 * `nav`, an array of navigation files.
 
 It may also have these keys.
@@ -1289,7 +1289,7 @@ The export always checks its own document, and the diagnostic level that fails a
 A profile has exactly one of these.
 
 * `page`, a page.
-* `component`, a component version as `version@name` or `name`.
+* `component`, a component version as `version@name` or `name` for its latest version.
 * `nav`, an array of navigation files.
 
 It may also have these keys.
