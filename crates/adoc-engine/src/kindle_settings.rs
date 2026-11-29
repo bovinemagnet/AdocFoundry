@@ -205,7 +205,7 @@ impl Engine {
             )));
         }
         Ok(KindleExportArgs {
-            target: profile_target(&profile.content, root),
+            target: profile_target(&profile.content, root, &self.workspace.antora),
             format,
             output,
             attributes: profile.attributes.clone(),

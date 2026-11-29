@@ -148,7 +148,7 @@ impl Engine {
             )));
         }
         Ok(DocBookExportArgs {
-            target: profile_target(&profile.content, root),
+            target: profile_target(&profile.content, root, &self.workspace.antora),
             output,
             attributes: profile.attributes.clone(),
             assets: profile.assets,

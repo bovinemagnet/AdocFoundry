@@ -323,3 +323,56 @@ fn a_profile_is_checked_without_exporting() {
     );
     assert!(!root.join("install.pdf").exists(), "nothing exported");
 }
+
+/// Issue #817: a profile's `component` without a version is the component's latest, as
+/// `--component` and Antora read it, for every kind of profile; the versionless (`~`) one stays
+/// `None`, the catalog's key for it.
+#[test]
+fn a_profile_component_without_a_version_is_the_latest() {
+    let (directory, _root, mut engine) = book_workspace(
+        "[pdf.profiles.guide]\ncomponent = \"guide\"\n\n\
+         [pdf.profiles.other]\ncomponent = \"other\"\n\n\
+         [docx.profiles.guide]\ncomponent = \"guide\"\n\n\
+         [kindle.profiles.guide]\ncomponent = \"guide\"\n\n\
+         [epub.profiles.guide]\ncomponent = \"guide\"\n\n\
+         [docbook.profiles.guide]\ncomponent = \"guide\"\n",
+    );
+    let latest = ExportTarget::Component {
+        name: "guide".to_owned(),
+        version: Some("1.0".to_owned()),
+    };
+    assert_eq!(engine.profile_export_args("guide").unwrap().target, latest);
+    assert_eq!(
+        engine.profile_export_args("other").unwrap().target,
+        ExportTarget::Component {
+            name: "other".to_owned(),
+            version: None
+        }
+    );
+    let docx = engine.docx_profile_export_args("guide").unwrap();
+    assert_eq!(docx.target, latest);
+    assert_eq!(
+        engine.kindle_profile_export_args("guide").unwrap().target,
+        latest
+    );
+    assert_eq!(
+        engine.epub_profile_export_args("guide").unwrap().target,
+        latest
+    );
+    assert_eq!(
+        engine.docbook_profile_export_args("guide").unwrap().target,
+        latest
+    );
+    for name in ["guide", "other"] {
+        assert_eq!(
+            engine.profile_problems(name),
+            Vec::<String>::new(),
+            "{name}"
+        );
+    }
+
+    // And it exports, where it once failed with "no Antora component".
+    let summary = engine.export_docx_blocking(docx, WAIT).unwrap();
+    assert!(!summary.sources.is_empty());
+    drop(directory);
+}

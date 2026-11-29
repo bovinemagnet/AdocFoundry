@@ -112,7 +112,7 @@ Give each profile exactly one of these keys to say what it exports.
 |A page's path, relative to the first workspace folder. It is exported as an article.
 
 |`component`
-|A component version, as `name` or `version@name`. It is exported as a book in the component's navigation order.
+|A component version, as `name` or `version@name`; `name` alone is the component's latest version. It is exported as a book in the component's navigation order.
 
 |`nav`
 |An array of navigation file paths, relative to the first workspace folder. It is exported as a book whose parts follow those files in the order given. The book is titled after the first file's component version.
