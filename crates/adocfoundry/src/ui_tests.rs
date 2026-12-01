@@ -4458,24 +4458,13 @@ fn the_menu_button_opens_into_the_menus(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("app-menu-View").is_none());
 }
 
-/// #824: Open Folder from the ☰ menu's File menu asks the system for a folder and opens the one
-/// chosen.
-#[gpui::test]
-fn open_folder_from_the_menu_opens_the_folder_chosen(cx: &mut TestAppContext) {
-    init(cx);
-    let first = tempfile::tempdir().unwrap();
-    let page = first.path().join("page.adoc");
-    std::fs::write(&page, "= A Page\n").unwrap();
-    let chosen = tempfile::tempdir().unwrap();
-    let chosen_path = adoc_index::normalize_path(chosen.path());
-    let mut engine = Engine::new(Settings::default());
-    engine
-        .open_workspace(vec![first.path().to_path_buf()])
-        .unwrap();
-    let app = app_with(engine, cx);
-    let (_workspace, mut cx) = workspace_window(&app, vec![page], cx);
-    settle_engine(&app, &mut cx);
-
+/// Chooses File › Open Folder… in the ☰ menu by keys, answers the picker with `folder` and
+/// says whether the picker was shown.
+fn open_folder_from_the_menu(
+    app: &Entity<AppState>,
+    folder: &Path,
+    cx: &mut VisualTestContext,
+) -> bool {
     let steps = cx.update(|_, cx| {
         let menus = crate::menus::menus(&app.read(cx).engine);
         let file = menus.iter().find(|menu| menu.name == "File").unwrap();
@@ -4493,20 +4482,68 @@ fn open_folder_from_the_menu_opens_the_folder_chosen(cx: &mut TestAppContext) {
             .unwrap()
             + 1
     });
-    click("app-menu", &mut cx);
+    click("app-menu", cx);
     cx.simulate_keystrokes(&vec!["down"; steps].join(" "));
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert!(cx.did_prompt_for_paths(), "the menu asked for a folder");
-    cx.simulate_path_prompt_response(|options| {
+    if !cx.did_prompt_for_paths() {
+        return false;
+    }
+    let folder = folder.to_path_buf();
+    cx.simulate_path_prompt_response(move |options| {
         assert!(options.directories && !options.files && !options.multiple);
-        Some(vec![chosen_path.clone()])
+        Some(vec![folder])
     });
-    settle_engine(&app, &mut cx);
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).engine.roots().to_vec()),
-        vec![chosen_path]
+    settle_engine(app, cx);
+    true
+}
+
+/// #824: Open Folder from the ☰ menu's File menu asks the system for a folder and opens the one
+/// chosen, whatever had focus: a page, nothing after every tab was closed, or nothing at all.
+#[gpui::test]
+fn open_folder_from_the_menu_opens_the_folder_chosen(cx: &mut TestAppContext) {
+    init(cx);
+    let first = tempfile::tempdir().unwrap();
+    let page = first.path().join("page.adoc");
+    std::fs::write(&page, "= A Page\n").unwrap();
+    let folders: Vec<tempfile::TempDir> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let chosen: Vec<PathBuf> = folders
+        .iter()
+        .map(|dir| adoc_index::normalize_path(dir.path()))
+        .collect::<Vec<_>>();
+    let roots = |app: &Entity<AppState>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| app.read(cx).engine.roots().to_vec())
+    };
+
+    let mut engine = Engine::new(Settings::default());
+    engine
+        .open_workspace(vec![first.path().to_path_buf()])
+        .unwrap();
+    let app = app_with(engine, cx);
+    let (_workspace, mut window) = workspace_window(&app, vec![page], cx);
+    settle_engine(&app, &mut window);
+    assert!(
+        open_folder_from_the_menu(&app, &chosen[0], &mut window),
+        "with a page open"
     );
+    assert_eq!(roots(&app, &mut window), vec![chosen[0].clone()]);
+
+    window.dispatch_action(crate::editor::bindings::CloseAll);
+    settle_engine(&app, &mut window);
+    assert!(
+        open_folder_from_the_menu(&app, &chosen[1], &mut window),
+        "after every tab was closed"
+    );
+    assert_eq!(roots(&app, &mut window), vec![chosen[1].clone()]);
+
+    let app = app_with(Engine::new(Settings::default()), cx);
+    let (_workspace, mut window) = workspace_window(&app, Vec::new(), cx);
+    window.run_until_parked();
+    assert!(
+        open_folder_from_the_menu(&app, &chosen[2], &mut window),
+        "with nothing open"
+    );
+    assert_eq!(roots(&app, &mut window), vec![chosen[2].clone()]);
 }
 
 /// #824: when the system's folder picker cannot open (on Linux, no xdg-desktop-portal file

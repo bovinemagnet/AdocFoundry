@@ -6,7 +6,8 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ### Fixed
 
-- Open Folder said nothing when the system's folder picker could not open (#824), as on a Linux desktop with no xdg-desktop-portal file chooser. It now says why and asks for the folder's path as text instead (`~` the home folder). Open…, New Project's location, Export Here and the export Save dialogs say why too, where they did nothing.
+- After the last tab was closed, Open Folder from the ☰ menu did nothing (#824), nor did any other command from the menus or the keyboard: focus stayed with the closed page's editor, and commands were sent from there to nothing. Closing the tab that has focus now hands it to the next tab, or to the window when none is left.
+- A file or folder picker that could not open did nothing (#824), as on a Linux desktop with no xdg-desktop-portal file chooser. Open Folder now says why and asks for the folder's path as text instead (`~` the home folder); Open…, New Project's location, Export Here and the export Save dialogs say why.
 
 ## 0.17.0 — 2026-11-29
 
