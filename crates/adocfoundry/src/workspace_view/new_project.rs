@@ -189,7 +189,9 @@ impl WorkspaceView {
                     let (location, workspace) = (location.clone(), workspace.clone());
                     window
                         .spawn(cx, async move |cx| {
-                            let folder = paths.await.ok()?.ok()??.into_iter().next()?;
+                            let folder = pickers::chosen(pickers::paths(paths.await), cx)?
+                                .into_iter()
+                                .next()?;
                             cx.update(|window, cx| {
                                 location.update(cx, |state, cx| {
                                     state.set_value(folder.to_string_lossy(), window, cx);

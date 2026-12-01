@@ -48,6 +48,7 @@ use crate::{
     graph_view::{GraphMode, GraphView},
     image_view::{ActualSize, FitToWindow, FitWidth, ImageView, ZoomIn, ZoomOut},
     menus::AppMenu,
+    pickers::{self, Picked},
     preview::{PreviewEvent, PreviewView},
     references_view::{ReferencesEvent, ReferencesView},
     search_view::SearchView,
@@ -160,6 +161,15 @@ impl TabView {
             Self::Editor(editor) => Some(editor),
             Self::Image(_) => None,
         }
+    }
+
+    /// Whether the tab's view, or anything in it, has focus.
+    fn contains_focus(&self, window: &Window, cx: &App) -> bool {
+        match self {
+            Self::Editor(editor) => editor.read(cx).focus_handle(cx),
+            Self::Image(image) => image.read(cx).focus_handle(cx),
+        }
+        .contains_focused(window, cx)
     }
 }
 
@@ -937,18 +947,9 @@ impl WorkspaceView {
             EngineEvent::TabsReordered => self.reveal_active_tab(cx),
             // A host's shared page kept in the background loses its tab as a closed page does.
             EngineEvent::DocumentClosed(id) | EngineEvent::TabHidden(id) => {
-                self.tabs
-                    .retain(|tab| tab.item(cx) != TabItem::Document(*id));
-                self.visuals.remove(id);
-                self.shown_dirty.remove(id);
-                self.forget_released_views();
-                self.follow_active(window, cx);
+                self.drop_tab(TabItem::Document(*id), window, cx);
             }
-            EngineEvent::ImageClosed(id) => {
-                self.tabs.retain(|tab| tab.item(cx) != TabItem::Image(*id));
-                self.forget_released_views();
-                self.follow_active(window, cx);
-            }
+            EngineEvent::ImageClosed(id) => self.drop_tab(TabItem::Image(*id), window, cx),
             EngineEvent::EditorModeChanged(id) => self.sync_visual(*id, window, cx),
             EngineEvent::DocumentChanged { id, .. } if Some(*id) == self.active_document(cx) => {
                 self.outline_stale = true;
@@ -2189,6 +2190,33 @@ impl WorkspaceView {
             .update(cx, |tree, cx| tree.set_items(items, cx));
     }
 
+    /// Takes away the tab of `item`, closed or hidden, and shows the active tab. Focus in the
+    /// tab goes to the active one, or to the workspace when no tab is left: a view no longer
+    /// shown keeps focus otherwise, and the menus' actions, dispatched from it, reach nothing
+    /// (#824).
+    fn drop_tab(&mut self, item: TabItem, window: &mut Window, cx: &mut Context<Self>) {
+        let mut had_focus = self
+            .tabs
+            .iter()
+            .any(|tab| tab.item(cx) == item && tab.contains_focus(window, cx));
+        if let TabItem::Document(id) = item {
+            had_focus |= self.visuals.get(&id).is_some_and(|visual| {
+                visual
+                    .read(cx)
+                    .focus_handle(cx)
+                    .contains_focused(window, cx)
+            });
+            self.visuals.remove(&id);
+            self.shown_dirty.remove(&id);
+        }
+        self.tabs.retain(|tab| tab.item(cx) != item);
+        self.forget_released_views();
+        self.follow_active(window, cx);
+        if had_focus && self.app.read(cx).engine.active_item().is_none() {
+            window.focus(&self.focus_handle, cx);
+        }
+    }
+
     /// Shows a tab for the engine's active document and reveals the last navigation target.
     fn follow_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.outline_stale = true;
@@ -2952,13 +2980,70 @@ impl WorkspaceView {
             prompt: Some("Open Folder".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Some(folder) = paths.await.ok()?.ok()??.into_iter().next() else {
-                return Some(());
-            };
-            this.update_in(cx, |this, window, cx| this.open_folder(folder, window, cx))
-                .ok()
+            let picked = pickers::paths(paths.await);
+            this.update_in(cx, |this, window, cx| {
+                this.folder_picked(picked, window, cx)
+            })
+            .ok()
         })
         .detach();
+    }
+
+    /// Opens the folder the picker gave, or, when it could not open, asks for the folder's
+    /// path as text (#824).
+    pub(crate) fn folder_picked(
+        &mut self,
+        picked: Picked<Vec<PathBuf>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match picked {
+            Picked::Chosen(folders) => {
+                if let Some(folder) = folders.into_iter().next() {
+                    self.open_folder(folder, window, cx);
+                }
+            }
+            Picked::Cancelled => {}
+            Picked::Failed(problem) => self.type_folder_path(problem, window, cx),
+        }
+    }
+
+    /// Asks for the path of the folder to open, saying why the picker could not.
+    fn type_folder_path(&mut self, problem: String, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Folder"));
+        let first = input.clone();
+        let workspace = cx.weak_entity();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let input = input.clone();
+            let workspace = workspace.clone();
+            dialog
+                .title("Open Folder")
+                .width(px(640.))
+                .child(
+                    v_flex()
+                        .gap_2()
+                        .debug_selector(|| "open-folder-typed".to_owned())
+                        .child(problem.clone())
+                        .child("Type the path of the folder to open instead.")
+                        .child(Input::new(&input)),
+                )
+                .confirm()
+                .ok_text("Open")
+                .on_ok(move |_, window, cx| {
+                    let typed = input.read(cx).value().to_string();
+                    let Some(folder) = pickers::typed_path(&typed, std::env::home_dir().as_deref())
+                    else {
+                        return false;
+                    };
+                    if let Some(workspace) = workspace.upgrade() {
+                        workspace.update(cx, |workspace, cx| {
+                            workspace.open_folder(folder, window, cx);
+                        });
+                    }
+                    true
+                })
+        });
+        first.update(cx, |input, cx| input.focus(window, cx));
     }
 
     fn on_open_file(&mut self, _: &OpenFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -2969,7 +3054,7 @@ impl WorkspaceView {
             prompt: Some("Open".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let files = paths.await.ok()?.ok()??;
+            let files = pickers::chosen(pickers::paths(paths.await), cx)?;
             this.update_in(cx, |this, window, cx| {
                 for file in files {
                     this.open_at(
@@ -4851,7 +4936,7 @@ impl WorkspaceView {
     ) {
         let chosen = cx.prompt_for_new_path(directory, suggested.as_deref());
         cx.spawn_in(window, async move |this, cx| {
-            let output = chosen.await.ok()?.ok()??;
+            let output = pickers::chosen(pickers::path(chosen.await), cx)?;
             this.update_in(cx, |this, window, cx| {
                 this.invoke(command, export(output), window, cx);
                 cx.notify();
@@ -4984,7 +5069,7 @@ impl WorkspaceView {
         let directory = engine.roots().first().cloned().unwrap_or_default();
         let chosen = cx.prompt_for_new_path(&directory, Some("graph.svg"));
         cx.spawn_in(window, async move |_, cx| {
-            let output = chosen.await.ok()?.ok()??;
+            let output = pickers::chosen(pickers::path(chosen.await), cx)?;
             let written = cx
                 .background_spawn({
                     let output = output.clone();

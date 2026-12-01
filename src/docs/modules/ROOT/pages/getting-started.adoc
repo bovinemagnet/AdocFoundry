@@ -105,6 +105,12 @@ Packages are built for x86_64 and aarch64.
 * rpm: `sudo dnf install ./adocfoundry-<version>-….rpm`
 * Flatpak: a manifest is kept in `packaging/flatpak/` in the repository, and each release's workflow run builds a bundle from it; it is not yet on Flathub.
 
+NOTE: The file and folder pickers come from `xdg-desktop-portal`.
+Install it with a backend that has a file chooser, such as `xdg-desktop-portal-gtk`, `xdg-desktop-portal-gnome` or `xdg-desktop-portal-kde`.
+GNOME and KDE Plasma normally have one already.
+On other desktops, `xdg-desktop-portal-gtk` alongside the compositor's own portal provides it.
+Without one, AdocFoundry says the picker could not open, and Open Folder asks for the folder's path as text instead.
+
 [#linux-command-line]
 ==== The command line on Linux
 
