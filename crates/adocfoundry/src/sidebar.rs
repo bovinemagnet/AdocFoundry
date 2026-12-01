@@ -104,6 +104,9 @@ pub struct Node {
     pub target: Option<Target>,
     /// Whether the row is a navigation entry linking to a fragment of its page.
     pub fragment: bool,
+    /// What the row exports as one book (#825): a component version with navigation, a titled
+    /// list or an entry with entries under it, or a module with navigation.
+    pub book: Option<adoc_engine::ExportTarget>,
     pub children: Vec<Node>,
 }
 
@@ -114,6 +117,7 @@ impl Node {
             label: label.into(),
             target,
             fragment: false,
+            book: None,
             children: Vec::new(),
         }
     }
@@ -188,6 +192,32 @@ pub fn level_pages(nodes: &[Node], id: &str) -> Vec<PathBuf> {
         .map(|node| level_pages(&node.children, id))
         .find(|pages| !pages.is_empty())
         .unwrap_or_default()
+}
+
+/// The row with id `id`, if `nodes` has one at any depth.
+pub fn node(nodes: &[Node], id: &str) -> Option<Node> {
+    nodes.iter().find_map(|node| {
+        if node.id() == id {
+            Some(node.clone())
+        } else {
+            self::node(&node.children, id)
+        }
+    })
+}
+
+/// A file name for a book titled `title`: lower case, words joined by hyphens, with `extension`.
+pub fn book_file_name(title: &str, extension: &str) -> String {
+    let words: Vec<String> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let stem = if words.is_empty() {
+        "book".to_owned()
+    } else {
+        words.join("-")
+    };
+    format!("{stem}.{extension}")
 }
 
 /// The ids of the rows from the root down to the row with id `id`, if `nodes` has one.
@@ -301,6 +331,12 @@ fn nav_items(workspace: &WorkspaceState, items: &[NavItem], parent: &str) -> Vec
             };
             let mut node = Node::new(key, item.title.clone(), Some(Target { path, range }));
             node.fragment = item.fragment.is_some();
+            if item.list_title || !item.children.is_empty() {
+                node.book = Some(adoc_engine::ExportTarget::Branch {
+                    files: vec![item.source.path.clone()],
+                    entry: Some(item.source.range),
+                });
+            }
             node.children = nav_items(workspace, &item.children, &node.key);
             node
         })
@@ -325,6 +361,12 @@ pub fn navigation(engine: &Engine) -> Vec<Node> {
             let trees = engine
                 .nav_trees(&component.name, version)
                 .unwrap_or_default();
+            if !trees.is_empty() {
+                node.book = Some(adoc_engine::ExportTarget::Component {
+                    name: component.name.clone(),
+                    version: component.version.clone(),
+                });
+            }
             node.children = if trees.is_empty() {
                 pages(workspace, &component.name, version, &node.key)
             } else {
@@ -408,6 +450,18 @@ pub fn families(engine: &Engine) -> Vec<Node> {
                 .map(|module| {
                     let mut module_node =
                         Node::new(step(&node.key, &module.name), module.name.clone(), None);
+                    // The module's part of the component's navigation, as `antora.yml` lists it.
+                    let files: Vec<PathBuf> = engine
+                        .nav_trees(&component.name, version)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|tree| tree.path)
+                        .filter(|path| path.starts_with(&module.root))
+                        .collect();
+                    if !files.is_empty() {
+                        module_node.book =
+                            Some(adoc_engine::ExportTarget::Branch { files, entry: None });
+                    }
                     module_node.children = adoc_engine::ResourceFamily::ALL
                         .into_iter()
                         .filter_map(|family| {

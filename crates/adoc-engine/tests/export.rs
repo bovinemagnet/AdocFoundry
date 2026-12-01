@@ -491,3 +491,330 @@ fn a_failed_diagram_in_a_table_cell_is_reported() {
     let failed = failed_diagrams("= Page\n\n|===\na|\n[graphviz]\n....\nin-cell\n....\n|===\n");
     assert_eq!(failed, not_rendered("in-cell", 5));
 }
+
+/// Writes `entry` into the header of the book fixture's page at `page`, under its title.
+fn mark(root: &Path, page: &str, entry: &str) {
+    let path = root.join("guide/modules").join(page);
+    let text = fs::read_to_string(&path).unwrap();
+    let (title, rest) = text.split_once('\n').unwrap();
+    fs::write(&path, format!("{title}\n{entry}\n{rest}")).unwrap();
+}
+
+/// #825: a page marked `:exclude-export:` is left out of the book. A page with an entry under
+/// it leaves a heading with its entry's text in its place, an xref to it is no longer a link
+/// into the book, and the summary says which pages were left out and where.
+#[test]
+fn exclude_export_leaves_a_page_out_of_the_book() {
+    let (directory, root, mut engine) = book_workspace("");
+    mark(&root, "ROOT/pages/install.adoc", ":exclude-export:");
+    mark(
+        &root,
+        "admin/pages/backup.adoc",
+        ":exclude-export: pdf, docx",
+    );
+    let (summary, typst) = export(&mut engine, directory.path(), book());
+
+    // Install's content is gone, a heading keeps its place over Configure, and Backup, with
+    // nothing under it, is gone entirely.
+    assert!(!typst.contains("takes a few minutes"), "{typst}");
+    assert!(!typst.contains("Back up the workspace folder"));
+    assert!(!typst.contains("[#\"Backup\"]"));
+    let order = positions(
+        &typst,
+        &[
+            "#adoc-part[#\"Getting Started\"]",
+            "[#\"Install\"]",
+            "[#\"Configure\"]",
+            "[#\"Use\"]",
+        ],
+    );
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    // Use's xref to Install is text now, not a link into the book.
+    assert!(!typst.contains("[#\"Install\"])"), "{typst}");
+    assert!(summary
+        .sources
+        .iter()
+        .all(|source| !source.ends_with("install.adoc") && !source.ends_with("backup.adoc")));
+    let excluded: Vec<String> = summary
+        .excluded
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(excluded, ["install.adoc", "backup.adoc"]);
+
+    let notes: Vec<(String, u32)> = summary
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == adoc_core::DiagnosticSeverity::Information)
+        .filter_map(|diagnostic| {
+            let (path, line) = diagnostic.location.as_ref()?;
+            Some((path.file_name()?.to_string_lossy().into_owned(), *line))
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![
+            ("install.adoc".to_owned(), 2),
+            ("backup.adoc".to_owned(), 2)
+        ]
+    );
+    assert!(summary
+        .diagnostics
+        .iter()
+        .all(
+            |diagnostic| diagnostic.severity != adoc_core::DiagnosticSeverity::Warning
+                || !diagnostic.message.contains("exclude-export")
+        ));
+}
+
+/// An excluded start page leaves the book with no preface, and nothing takes its place; a
+/// heading whose only page is excluded goes with it.
+#[test]
+fn an_excluded_preface_and_an_emptied_heading_leave_nothing() {
+    let (directory, root, mut engine) = book_workspace("");
+    mark(&root, "ROOT/pages/index.adoc", ":exclude-export: true");
+    mark(&root, "admin/pages/restore.adoc", ":exclude-export:");
+    let (_, typst) = export(&mut engine, directory.path(), book());
+    assert!(!typst.contains("[#\"Welcome\"]"), "{typst}");
+    assert!(!typst.contains("[#\"Recovery\"]"), "{typst}");
+    assert!(!typst.contains("[#\"Restore\"]"));
+    let order = positions(
+        &typst,
+        &[
+            "#adoc-toc(min-level: 1)",
+            "#adoc-part[#\"Getting Started\"]",
+            "[#\"Install\"]",
+        ],
+    );
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+}
+
+/// A format the entry does not name keeps the page, a page exported on its own is exported as
+/// asked, a value that names no formats leaves the page out and warns, and a book with every
+/// page left out is refused.
+#[test]
+fn exclude_export_names_formats_and_books_only() {
+    let (directory, root, mut engine) = book_workspace("");
+    mark(&root, "ROOT/pages/use.adoc", ":exclude-export: docx");
+    mark(&root, "ROOT/pages/configure.adoc", ":exclude-export: print");
+    let (summary, typst) = export(&mut engine, directory.path(), book());
+    assert!(typst.contains("Start the product"), "PDF is not named");
+    assert!(!typst.contains("Each option has a default"));
+    let warning = summary
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.severity == adoc_core::DiagnosticSeverity::Warning)
+        .expect("a warning for the value");
+    assert!(warning.message.contains("`print`"), "{}", warning.message);
+
+    let id = engine
+        .open(&root.join("guide/modules/ROOT/pages/configure.adoc"))
+        .unwrap();
+    let (summary, typst) = export(&mut engine, directory.path(), ExportTarget::Page(id));
+    assert!(typst.contains("Each option has a default"));
+    assert!(summary.diagnostics.is_empty(), "{:?}", summary.diagnostics);
+
+    for page in [
+        "ROOT/pages/index.adoc",
+        "ROOT/pages/install.adoc",
+        "ROOT/pages/use.adoc",
+        "admin/pages/index.adoc",
+        "admin/pages/backup.adoc",
+        "admin/pages/restore.adoc",
+        "admin/pages/empty.adoc",
+    ] {
+        let path = root.join("guide/modules").join(page);
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!(":exclude-export:\n{text}")).unwrap();
+    }
+    let error = engine
+        .export_blocking(
+            ExportArgs {
+                target: book(),
+                output: directory.path().join("none.pdf"),
+                theme: None,
+                standards: Vec::new(),
+                fonts_dir: None,
+                typst: None,
+                attributes: Vec::new(),
+            },
+            WAIT,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("exclude-export"), "{error}");
+}
+
+/// The book fixture's navigation file for `module`, and the place of the entry whose line
+/// starts with `line`.
+fn nav_entry(root: &Path, module: &str, line: &str) -> (PathBuf, adoc_core::SourceRange) {
+    let file = root.join("guide/modules").join(module).join("nav.adoc");
+    let text = fs::read_to_string(&file).unwrap();
+    let start = text
+        .find(line)
+        .unwrap_or_else(|| panic!("{line:?} is not in {}", file.display()));
+    (file, adoc_core::SourceRange::new(start, start + line.len()))
+}
+
+fn branch(file: PathBuf, entry: Option<adoc_core::SourceRange>) -> ExportTarget {
+    ExportTarget::Branch {
+        files: vec![file],
+        entry,
+    }
+}
+
+/// #825: a titled list exported as a book: its linked page is the preface, the entries under
+/// it are the chapters, the list's title titles the book over the component's, and nothing
+/// from elsewhere in the component, its start page included, is in it.
+#[test]
+fn a_navigation_branch_is_a_book_of_its_own() {
+    let (directory, root, mut engine) = book_workspace("");
+    let (file, range) = nav_entry(&root, "admin", ".xref:index.adoc[Administration]");
+    let (summary, typst) = export(&mut engine, directory.path(), branch(file, Some(range)));
+    let order = positions(
+        &typst,
+        &[
+            "#adoc-title-page(title: [#\"Administration\"], subtitle: [#\"The Guide\"]",
+            // No parts, so the contents start at the chapters.
+            "#adoc-toc(min-level: 2)",
+            "[#\"Administering the Guide\"]",
+            "[#\"Backup\"]",
+            "[#\"Recovery\"]",
+            "[#\"Restore\"]",
+            "[#\"Empty Page\"]",
+        ],
+    );
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    assert!(typst.contains("revision: [#\"Version 1.0\"]"));
+    for absent in ["[#\"Welcome\"]", "[#\"Install\"]", "#adoc-part["] {
+        assert!(!typst.contains(absent), "{absent} is in the book");
+    }
+    let names: Vec<String> = summary
+        .sources
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        ["index.adoc", "backup.adoc", "restore.adoc", "empty.adoc"]
+    );
+    // The same list, as the module's navigation, which is that one list.
+    let (file, _) = nav_entry(&root, "admin", ".xref");
+    let (again, _) = export(&mut engine, directory.path(), branch(file, None));
+    assert_eq!(again.sources, summary.sources);
+}
+
+/// An entry with entries under it: its page leads as the preface, xrefs inside the branch are
+/// links into the book, and those to pages outside it are not.
+#[test]
+fn an_entry_s_branch_links_inside_and_not_outside() {
+    let (directory, root, mut engine) = book_workspace("");
+    let (file, range) = nav_entry(&root, "ROOT", "* xref:install.adoc[Install]");
+    let (summary, typst) = export(&mut engine, directory.path(), branch(file, Some(range)));
+    assert_eq!(summary.sources.len(), 2, "{:?}", summary.sources);
+    let order = positions(
+        &typst,
+        &[
+            "#adoc-title-page(title: [#\"Install\"], subtitle: [#\"The Guide\"]",
+            "takes a few minutes",
+            "[#\"Configure\"]",
+        ],
+    );
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    assert!(
+        typst.contains("#adoc-link(label(\"p2#_options\"), [#\"the options\"])"),
+        "{typst}"
+    );
+    assert!(
+        !typst.contains("Start the product"),
+        "Use is not in the branch"
+    );
+}
+
+/// A navigation whose title links no page is led by its first page, and titled by the list.
+#[test]
+fn a_branch_without_a_page_of_its_own_is_led_by_its_first() {
+    let (directory, root, mut engine) = book_workspace("");
+    let (file, _) = nav_entry(&root, "ROOT", ".Getting Started");
+    let (summary, typst) = export(&mut engine, directory.path(), branch(file, None));
+    assert!(
+        typst
+            .contains("#adoc-title-page(title: [#\"Getting Started\"], subtitle: [#\"The Guide\"]"),
+        "{typst}"
+    );
+    let names: Vec<String> = summary
+        .sources
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["install.adoc", "configure.adoc", "use.adoc"]);
+}
+
+/// The lead page's own header sets the title page; a `pdf-title` for the whole component does
+/// not title a branch; an excluded lead leaves no preface but still titles the book.
+#[test]
+fn the_lead_page_sets_the_title_page() {
+    let (directory, root, mut engine) = book_workspace("");
+    let antora = root.join("guide/antora.yml");
+    let text = fs::read_to_string(&antora).unwrap();
+    fs::write(
+        &antora,
+        format!("{text}asciidoc:\n  attributes:\n    pdf-title: The Whole Guide\n"),
+    )
+    .unwrap();
+    engine.open_workspace(vec![root.clone()]).unwrap();
+    assert!(engine.wait_for_workers(WAIT));
+    let (file, range) = nav_entry(&root, "admin", ".xref:index.adoc[Administration]");
+    let (_, typst) = export(
+        &mut engine,
+        directory.path(),
+        branch(file.clone(), Some(range)),
+    );
+    assert!(
+        typst.contains("#adoc-title-page(title: [#\"Administration\"]"),
+        "{typst}"
+    );
+
+    mark(
+        &root,
+        "admin/pages/index.adoc",
+        ":pdf-title: Admin Handbook\n:author: Ada Writer\n:revnumber: 2.5\n:revdate: 2026-12-01",
+    );
+    let (_, typst) = export(
+        &mut engine,
+        directory.path(),
+        branch(file.clone(), Some(range)),
+    );
+    assert!(
+        typst.contains(
+            "#adoc-title-page(title: [#\"Admin Handbook\"], subtitle: [#\"The Guide\"], \
+             authors: [#\"Ada Writer\"], revision: [#\"Version 2.5, 2026-12-01\"]"
+        ),
+        "{typst}"
+    );
+
+    mark(&root, "admin/pages/index.adoc", ":exclude-export:");
+    let (summary, typst) = export(&mut engine, directory.path(), branch(file, Some(range)));
+    assert!(typst.contains("#adoc-title-page(title: [#\"Admin Handbook\"]"));
+    assert!(!typst.contains("[#\"Administering the Guide\"]"));
+    assert!(summary.sources[0].ends_with("backup.adoc"));
+
+    // A branch whose entry has gone is refused.
+    let error = engine
+        .export_blocking(
+            ExportArgs {
+                target: branch(
+                    root.join("guide/modules/admin/nav.adoc"),
+                    Some(adoc_core::SourceRange::new(9999, 10000)),
+                ),
+                output: directory.path().join("gone.pdf"),
+                theme: None,
+                standards: Vec::new(),
+                fonts_dir: None,
+                typst: None,
+                attributes: Vec::new(),
+            },
+            WAIT,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("no longer there"), "{error}");
+}

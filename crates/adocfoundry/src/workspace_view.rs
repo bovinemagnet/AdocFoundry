@@ -618,7 +618,14 @@ pub(crate) fn export_message(output: &Path, result: &Result<ExportSummary, Strin
     let docbook = is("xml");
     match result {
         Ok(summary) => {
-            let warnings = summary.diagnostics.len();
+            // Information notes, such as the pages left out of a book, are not warnings.
+            let warnings: Vec<&adoc_engine::ExportDiagnostic> = summary
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| {
+                    diagnostic.severity != adoc_core::DiagnosticSeverity::Information
+                })
+                .collect();
             let name = output
                 .file_name()
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
@@ -644,11 +651,18 @@ pub(crate) fn export_message(output: &Path, result: &Result<ExportSummary, Strin
             } else {
                 format!("Exported {name} ({} pages)", summary.pages)
             };
-            if warnings > 0 {
+            let left_out = summary.excluded.len();
+            if left_out > 0 {
                 message.push_str(&format!(
-                    "; {warnings} warning{}: {}",
-                    if warnings == 1 { "" } else { "s" },
-                    summary.diagnostics[0]
+                    "; {left_out} page{} left out (:exclude-export:)",
+                    if left_out == 1 { "" } else { "s" }
+                ));
+            }
+            if let Some(first) = warnings.first() {
+                message.push_str(&format!(
+                    "; {} warning{}: {first}",
+                    warnings.len(),
+                    if warnings.len() == 1 { "" } else { "s" },
                 ));
             }
             message

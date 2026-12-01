@@ -22,6 +22,8 @@ A component version becomes a `book` that follows the navigation, as the PDF exp
 * A top-level page is a chapter.
 * A nested page is a section.
 
+A page marked `:exclude-export:` (or naming `docbook`) is left out of the book; see xref:pdf-export.adoc#exclude-export[Leaving pages out of a book].
+
 The metadata comes from the page's header (authors, revision, keywords and description) or, for a book, from the component (its title and version).
 
 The common constructs become DocBook elements.

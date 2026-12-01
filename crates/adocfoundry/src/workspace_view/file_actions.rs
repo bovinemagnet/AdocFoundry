@@ -121,6 +121,36 @@ impl WorkspaceView {
         }
     }
 
+    /// Asks where to write `target` as one PDF book, suggesting a name from `title`, the row's
+    /// text, then exports it (#825).
+    pub(crate) fn export_book(
+        &mut self,
+        target: ExportTarget,
+        title: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.protection_refused(&target, "pdf", window, cx) {
+            return;
+        }
+        let directory = self
+            .app
+            .read(cx)
+            .engine
+            .roots()
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        self.export_to(
+            ids::EXPORT_PDF_COMPONENT,
+            move |output| pdf_export(target, None, output),
+            &directory,
+            Some(sidebar::book_file_name(title, "pdf")),
+            window,
+            cx,
+        );
+    }
+
     /// Asks for a folder, then exports each of `pages` to its own PDF there.
     pub(crate) fn export_pages(
         &mut self,
@@ -211,7 +241,32 @@ pub(super) fn sidebar_row_menu(
                         && adoc_engine::is_asciidoc_path(path)
                 })
         });
+    // A row that exports as one book, whether or not it opens a page (#825).
+    let book_item = workspace
+        .upgrade()
+        .and_then(|view| {
+            let view = view.read(cx);
+            let nodes = match panel {
+                SidebarPanel::Navigation => &view.nav_nodes,
+                SidebarPanel::Modules => &view.family_nodes,
+            };
+            sidebar::node(nodes, id)
+        })
+        .and_then(|row| Some((row.book?, row.label)))
+        .map(|(target, title)| {
+            let workspace = workspace.clone();
+            PopupMenuItem::new("Export as Single PDF…").on_click(move |_, window, cx| {
+                let (target, title) = (target.clone(), title.clone());
+                let _ = workspace.update(cx, |workspace, cx| {
+                    workspace.export_book(target, &title, window, cx);
+                });
+            })
+        });
     let Some(page) = page else {
+        let menu = match book_item {
+            Some(item) => menu.item(item).separator(),
+            None => menu,
+        };
         return expansion_menu(menu, panel, app, cx);
     };
     let level = workspace
@@ -253,6 +308,9 @@ pub(super) fn sidebar_row_menu(
                 });
             },
         ));
+    }
+    if let Some(item) = book_item {
+        menu = menu.item(item);
     }
     menu = menu
         .separator()
