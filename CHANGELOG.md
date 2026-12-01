@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- Open Folder said nothing when the system's folder picker could not open (#824), as on a Linux desktop with no xdg-desktop-portal file chooser. It now says why and asks for the folder's path as text instead (`~` the home folder). Open…, New Project's location, Export Here and the export Save dialogs say why too, where they did nothing.
+
 ## 0.17.0 — 2026-11-29
 
 ### Added

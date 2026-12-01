@@ -135,7 +135,9 @@ impl WorkspaceView {
             prompt: Some("Export Here".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let folder = folder.await.ok()?.ok()??.into_iter().next()?;
+            let folder = pickers::chosen(pickers::paths(folder.await), cx)?
+                .into_iter()
+                .next()?;
             this.update_in(cx, |this, window, cx| {
                 this.invoke(
                     ids::EXPORT_PDF_PAGES,

@@ -20,6 +20,7 @@ mod image_paste;
 mod image_view;
 mod menus;
 mod mirror_view;
+mod pickers;
 mod preview;
 mod quality_view;
 mod references_view;

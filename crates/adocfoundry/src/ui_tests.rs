@@ -4458,6 +4458,94 @@ fn the_menu_button_opens_into_the_menus(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("app-menu-View").is_none());
 }
 
+/// #824: Open Folder from the ☰ menu's File menu asks the system for a folder and opens the one
+/// chosen.
+#[gpui::test]
+fn open_folder_from_the_menu_opens_the_folder_chosen(cx: &mut TestAppContext) {
+    init(cx);
+    let first = tempfile::tempdir().unwrap();
+    let page = first.path().join("page.adoc");
+    std::fs::write(&page, "= A Page\n").unwrap();
+    let chosen = tempfile::tempdir().unwrap();
+    let chosen_path = adoc_index::normalize_path(chosen.path());
+    let mut engine = Engine::new(Settings::default());
+    engine
+        .open_workspace(vec![first.path().to_path_buf()])
+        .unwrap();
+    let app = app_with(engine, cx);
+    let (_workspace, mut cx) = workspace_window(&app, vec![page], cx);
+    settle_engine(&app, &mut cx);
+
+    let steps = cx.update(|_, cx| {
+        let menus = crate::menus::menus(&app.read(cx).engine);
+        let file = menus.iter().find(|menu| menu.name == "File").unwrap();
+        file.items
+            .iter()
+            .filter_map(|item| match item {
+                crate::menus::Item::Action {
+                    label,
+                    disabled: false,
+                    ..
+                } => Some(label.to_string()),
+                _ => None,
+            })
+            .position(|label| label.starts_with("Open Folder"))
+            .unwrap()
+            + 1
+    });
+    click("app-menu", &mut cx);
+    cx.simulate_keystrokes(&vec!["down"; steps].join(" "));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths(), "the menu asked for a folder");
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && !options.multiple);
+        Some(vec![chosen_path.clone()])
+    });
+    settle_engine(&app, &mut cx);
+    assert_eq!(
+        cx.update(|_, cx| app.read(cx).engine.roots().to_vec()),
+        vec![chosen_path]
+    );
+}
+
+/// #824: when the system's folder picker cannot open (on Linux, no xdg-desktop-portal file
+/// chooser), Open Folder says why and takes the folder's path as typed.
+#[gpui::test]
+fn a_folder_picker_that_cannot_open_asks_for_the_path(cx: &mut TestAppContext) {
+    init(cx);
+    let chosen = tempfile::tempdir().unwrap();
+    let chosen_path = adoc_index::normalize_path(chosen.path());
+    let app = app_with(Engine::new(Settings::default()), cx);
+    let (workspace, mut cx) = workspace_window(&app, Vec::new(), cx);
+    cx.run_until_parked();
+
+    cx.update(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.folder_picked(
+                crate::pickers::Picked::Failed("no file chooser".into()),
+                window,
+                cx,
+            );
+        })
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("open-folder-typed").is_some());
+    // Nothing typed keeps the dialog open.
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("open-folder-typed").is_some());
+
+    cx.simulate_input(&chosen_path.display().to_string());
+    cx.simulate_keystrokes("enter");
+    settle_engine(&app, &mut cx);
+    assert!(cx.debug_bounds("open-folder-typed").is_none());
+    assert_eq!(
+        cx.update(|_, cx| app.read(cx).engine.roots().to_vec()),
+        vec![chosen_path]
+    );
+}
+
 #[gpui::test]
 fn menu_commands_reach_the_visual_editor(cx: &mut TestAppContext) {
     let text = "= Page\n\nSome plain words.\n";
