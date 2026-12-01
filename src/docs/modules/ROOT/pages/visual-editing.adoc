@@ -93,7 +93,7 @@ Type what you mean.
 A typed `*` does not make text bold.
 A markup character is escaped only when it would otherwise become formatting, so a lone star is written as typed, and a second star that would pair with an earlier one gets a backslash.
 Where the page already holds text that would pair with what you type, the escape goes before that earlier construct.
-A line that would start another block, such as one that begins with `.` or `*`, gets `{empty}` in front of it so it stays a paragraph.
+A line that would start another block, such as one that begins with `.` or `*`, gets `+{empty}+` in front of it so it stays a paragraph.
 In a table cell, a typed `|` is written as `\|`.
 
 If no escape can keep the meaning of other text, the edit is refused and nothing changes.

@@ -28,7 +28,7 @@ src/docs/
 
 `antora.yml` names the component, sets `version: ~` and lists both navigation files.
 The `ROOT` module holds the user guide and the `developer` module holds this guide.
-Cross-module links name the module, as in `xref:developer:architecture.adoc[]` and `xref:ROOT:settings.adoc[]`.
+Cross-module links name the module, as in `+xref:developer:architecture.adoc[]+` and `+xref:ROOT:settings.adoc[]+`.
 
 Every page begins with a level-0 title, the author line and `:revnumber:`.
 

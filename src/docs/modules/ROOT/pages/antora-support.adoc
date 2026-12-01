@@ -191,7 +191,7 @@ This documentation's playbook is `antora-playbook.yml` at the top of the reposit
 In the playbook, `true` sets an empty value and `false` or `~` unsets, as Antora reads them.
 
 The attributes Antora computes are `page-component-name`, `page-module`, `page-component-version` (when the component has a version), the family prefixes `pagesdir`, `partialsdir`, `examplesdir`, `attachmentsdir` and `imagesdir`, and `moduledir`.
-The family and module values are absolute paths ending in a separator, so both `{partialsdir}note.adoc` and `{partialsdir}/note.adoc` resolve.
+The family and module values are absolute paths ending in a separator, so both `+{partialsdir}note.adoc+` and `+{partialsdir}/note.adoc+` resolve.
 
 TIP: Dynamic targets such as `+include::{attr}/x.adoc[]+` are never reported as unresolved.
 

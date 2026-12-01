@@ -283,7 +283,7 @@ It was not adopted, and its design (steps with inverses, step maps, marks on tex
 
 |Typed markup
 |Escaped, then checked
-|The escape goes before the first construct the rescan finds that the step did not intend, which may be existing text. A line of flowing text that would start another block is guarded with `{empty}`. A vertical bar typed in a cell gets a backslash.
+|The escape goes before the first construct the rescan finds that the step did not intend, which may be existing text. A line of flowing text that would start another block is guarded with `+{empty}+`. A vertical bar typed in a cell gets a backslash.
 |Escaping only what forms markup keeps typed text as written, and Asciidoctor shows a backslash before anything else literally.
 
 |Mark changes
@@ -438,7 +438,7 @@ Highlighting through the editor's grammars was added later (issue #61); see xref
 
 |Book plan
 |Parts from nav files or titled lists when there are several
-|As specified. An untargeted nav entry is a heading at its depth, each page appears once, and the start page leads as a preface unless the nav lists it. A list title that links to a page (`.xref:index.adoc[Architecture]`) titles the part and its page leads it. A page with no title takes its entry's text.
+|As specified. An untargeted nav entry is a heading at its depth, each page appears once, and the start page leads as a preface unless the nav lists it. A list title that links to a page (`+.xref:index.adoc[Architecture]+`) titles the part and its page leads it. A page with no title takes its entry's text.
 |Every nav file of a real project titles its list with a link to the module's index page.
 
 |Unreadable pages
@@ -564,8 +564,8 @@ Running titles look up one memoised list of headings with a binary search instea
 
 |PDF preview (#188)
 |evict with a small age in the preview, a process-wide cache of custom fonts, a kept theme, line gaps from the loaded fonts, and a sorted source map with a binary search
-|`typeset` takes a `Cache`: exports and text compiles still call `evict(0)`, `preview_pages` calls `evict(PREVIEW_CACHE_AGE)` with an age of 10. A theme's own font files are read and parsed once per process, kept by path and read again when their modification time or size changes, the `FileAccess` check still applying on every use. Line gaps go through that font cache rather than being derived from the font set, since `to_typst` writes them before the font set exists. `SourceMap` is sealed when emission ends, sorted with each entry knowing the entry it lies within, and `lookup` is a binary search then a walk outwards. `adoc_pdf::KeptTheme` keeps a loaded theme with its `ThemeSource`, the `FileAccess` and each theme file's modification time and size, noted before the file is read; `is_current` says whether loading again would give the same theme, and a bundled theme, having no files, stays current. The engine keeps the last one in its preview state, the worker reuses it when it is current and otherwise loads again, sending back the theme it used; exports still load the theme each time. The probe `Probe::ThemeLoad` counts `KeptTheme::load`
-|The engine probe `pdf_preview_after_typing` reports the preview 109 ms after an edit, from 123 ms, of which 100 ms is the settle delay: typesetting fell from about 23 ms to about 9 ms. `preview_recompile_reuses_the_cache` typesets the reference article in 20.5 ms cold and 6.9 ms warm. With the fixture theme `acme-theme.yml`, which names one font file for four faces, a compile read that file five times and now reads it once per process. Loading a theme takes about 0.6 ms in a release build (4 ms in a debug one), and checking whether a kept theme is current about 1 µs, so the preview now skips the load while the theme is unchanged; `pdf_preview_after_typing` went from 109 ms to 108 ms. Tests: `custom_fonts_are_read_once`, `a_changed_font_is_read_again`, `lookup_prefers_the_entry_recorded_first`, and `map_entries_nest_within_the_source`, which also checks `lookup` against a scan, `a_kept_theme_is_current_until_one_of_its_files_changes`, `a_kept_bundled_theme_stays_current`, and `a_theme_change_shows_on_the_next_preview`, which edits a file the theme extends and checks the next preview's page is narrower.
+|The preview keeps what Typst memoised for ten compiles, reads a theme's font files once per process, and reuses a loaded theme until one of its files changes. See <<pdf-preview-188>>.
+|The preview follows an edit 109 ms later, from 123 ms, and typesetting fell from about 23 ms to about 9 ms. See <<pdf-preview-188>> for the figures and tests.
 
 |Code highlighting (#16)
 |the source editor's highlighter
@@ -662,6 +662,30 @@ Running titles look up one memoised list of headings with a binary search instea
 |the site stays unversioned, showing the current release as its display version
 |A versioned component would move every page's URL.
 |===
+
+[[pdf-preview-188]]
+=== PDF preview (#188)
+
+The plan was to evict with a small age in the preview, keep a process-wide cache of custom fonts, keep the theme, take line gaps from the loaded fonts, and use a sorted source map with a binary search.
+What was done:
+
+* `typeset` takes a `Cache`. Exports and text compiles still call `evict(0)`. `preview_pages` calls `evict(PREVIEW_CACHE_AGE)` with an age of 10.
+* A theme's own font files are read and parsed once per process, kept by path and read again when their modification time or size changes. The `FileAccess` check still applies on every use.
+* Line gaps go through that font cache rather than being derived from the font set, since `to_typst` writes them before the font set exists.
+* `SourceMap` is sealed when emission ends, sorted with each entry knowing the entry it lies within. `lookup` is a binary search, then a walk outwards.
+* `adoc_pdf::KeptTheme` keeps a loaded theme with its `ThemeSource`, the `FileAccess` and each theme file's modification time and size, noted before the file is read. `is_current` says whether loading again would give the same theme, and a bundled theme, having no files, stays current.
+* The engine keeps the last `KeptTheme` in its preview state. The worker reuses it when it is current and otherwise loads again, sending back the theme it used. Exports still load the theme each time.
+* The probe `Probe::ThemeLoad` counts `KeptTheme::load`.
+
+The results:
+
+* The engine probe `pdf_preview_after_typing` reports the preview 109 ms after an edit, from 123 ms, of which 100 ms is the settle delay. Typesetting fell from about 23 ms to about 9 ms.
+* `preview_recompile_reuses_the_cache` typesets the reference article in 20.5 ms cold and 6.9 ms warm.
+* With the fixture theme `acme-theme.yml`, which names one font file for four faces, a compile read that file five times and now reads it once per process.
+* Loading a theme takes about 0.6 ms in a release build (4 ms in a debug one), and checking whether a kept theme is current about 1 µs. The preview now skips the load while the theme is unchanged, and `pdf_preview_after_typing` went from 109 ms to 108 ms.
+
+The tests are `custom_fonts_are_read_once`, `a_changed_font_is_read_again`, `lookup_prefers_the_entry_recorded_first`, and `map_entries_nest_within_the_source`, which also checks `lookup` against a scan.
+They also include `a_kept_theme_is_current_until_one_of_its_files_changes`, `a_kept_bundled_theme_stays_current`, and `a_theme_change_shows_on_the_next_preview`, which edits a file the theme extends and checks the next preview's page is narrower.
 
 == Phase 6
 

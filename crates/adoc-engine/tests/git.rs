@@ -16,9 +16,14 @@ use adoc_engine::{
 };
 use adoc_git::testing::TestRepo;
 
-/// Pumps the engine until `done` holds or ten seconds pass.
+/// How long a test waits for the engine's workers, or for a condition, before failing. Waiting
+/// ends as soon as they finish, so this only bounds a machine busy with every other test of the
+/// workspace, which once took more than ten seconds here.
+const WAIT: Duration = Duration::from_secs(60);
+
+/// Pumps the engine until `done` holds or [`WAIT`] passes.
 fn pump_until(engine: &mut Engine, mut done: impl FnMut(&Engine) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline {
         engine.pump();
         if done(engine) {
@@ -62,7 +67,7 @@ fn workspace_without_git_has_no_repositories() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
 
@@ -85,7 +90,7 @@ fn discovery_reports_head_and_status() {
     let mut engine = engine();
     let events = engine.subscribe();
     engine.open_workspace(vec![root.clone()]).unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
 
     let repositories = engine.git().repositories();
     assert_eq!(repositories.len(), 1);
@@ -120,7 +125,7 @@ fn hunks_follow_document_edits() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let page = dir.path().join("docs/page.adoc");
     let id = engine.open(&page).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
@@ -171,7 +176,7 @@ fn head_change_emits_event() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     // Let the watcher settle before switching.
     thread::sleep(Duration::from_millis(100));
     events_of(&events);
@@ -203,7 +208,7 @@ fn git_disabled_setting_skips_discovery() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("docs/page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
 
@@ -216,7 +221,7 @@ fn git_disabled_setting_skips_discovery() {
     // Turning it on finds the repository.
     fs::write(&user, "[git]\nenabled = true\n").unwrap();
     engine.reload_settings().unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     assert_eq!(engine.git().repositories().len(), 1);
 }
 
@@ -237,7 +242,7 @@ fn page_ages_follow_head() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let page = dir.path().join("docs/page.adoc");
     let other = dir.path().join("docs/other.adoc");
     assert!(pump_until(&mut engine, |engine| engine.has_page_ages()));
@@ -295,7 +300,7 @@ fn page_ages_are_empty_without_git() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     pump_until(&mut engine, |engine| !engine.has_pending());
     assert!(!engine.has_page_ages());
     let page = dir.path().join("docs/page.adoc");
@@ -313,7 +318,7 @@ fn ten_lines(dir: &Path) -> (TestRepo, Engine, adoc_engine::DocumentId, String) 
     test.commit_all("first");
     let mut engine = engine();
     engine.open_workspace(vec![dir.to_path_buf()]).unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.join("page.adoc")).unwrap();
     (test, engine, id, text)
 }
@@ -398,7 +403,7 @@ fn a_crlf_checkout_is_compared_with_head_as_checked_out() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
     assert!(engine.git().hunks_for(id).is_empty(), "nothing changed");
@@ -439,7 +444,7 @@ fn an_lf_page_under_autocrlf_is_compared_with_head_as_committed() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
     assert!(engine.git().hunks_for(id).is_empty(), "nothing changed");
@@ -545,7 +550,7 @@ fn head_change_reloads_descriptors_and_rediagnoses() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let page = dir.path().join("docs/modules/ROOT/pages/index.adoc");
     let id = engine.open(&page).unwrap();
     assert!(
@@ -586,7 +591,7 @@ fn open_in_version_resolves_same_resource_in_other_root() {
     // Versions come from the catalog, not Git.
     let mut engine = Engine::new(Settings::load(None, None).unwrap().with_git_opt_in());
     engine.open_workspace(roots.clone()).unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     // The fixture lies inside the developer's checkout, whose repository is not the test's.
     assert!(
         engine.git().repositories().is_empty(),
@@ -633,7 +638,7 @@ fn blame_is_lazy_and_invalidated_on_save() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
 
@@ -736,7 +741,7 @@ fn committing_repository(dir: &Path) -> (TestRepo, Engine, adoc_engine::Document
     test.commit_all("first");
     let mut engine = engine();
     engine.open_workspace(vec![dir.to_path_buf()]).unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine
         .open(&dir.join("docs/modules/ROOT/pages/guide.adoc"))
         .unwrap();
@@ -906,7 +911,7 @@ fn push_disabled_without_git_executable() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     assert!(engine.git_executable().is_none());
     let error = engine
         .invoke(ids::GIT_PUSH, CommandArgs::None)
@@ -923,7 +928,7 @@ fn typing_does_not_reopen_the_repository() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("docs/page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
     let opened = adoc_git::testing::discoveries(dir.path());
@@ -961,7 +966,7 @@ fn blame_is_built_once_until_something_changes() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
     engine.request_blame(id);
@@ -997,7 +1002,7 @@ fn a_renamed_page_is_compared_with_its_new_path_in_head() {
     engine
         .open_workspace(vec![dir.path().to_path_buf()])
         .unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     let id = engine.open(&dir.path().join("docs/page.adoc")).unwrap();
     pump_until(&mut engine, |engine| !engine.has_pending());
     assert!(engine.git().hunks_for(id).is_empty());
@@ -1071,7 +1076,7 @@ fn signing_repository(dir: &Path, config: &Path, body: &str, timeout: u64) -> (T
     .unwrap();
     let mut engine = Engine::new(Settings::load(Some(&user), None).unwrap());
     engine.open_workspace(vec![dir.to_path_buf()]).unwrap();
-    assert!(engine.wait_for_workers(Duration::from_secs(10)));
+    assert!(engine.wait_for_workers(WAIT));
     (test, engine)
 }
 

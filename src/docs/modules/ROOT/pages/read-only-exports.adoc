@@ -71,7 +71,7 @@ These cases are errors:
 
 * A declaration after a blank line that ends the header but before the page's first content.
 The usual slip is a blank line between the title and the attribute entries.
-* A declaration in a header that has anything other than comments above its title, such as an attribute entry, an anchor like `[[id]]` or an attribute list like `[role]`.
+* A declaration in a header that has anything other than comments above its title, such as an attribute entry, an anchor like `+[[id]]+` or an attribute list like `[role]`.
 * A page that begins with a byte-order mark, an invisible character some editors add at the start of a file, which hides the header from the export.
 Save the file without one.
 

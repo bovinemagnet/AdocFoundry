@@ -1412,7 +1412,7 @@ Then `open` is required.
 |The page opened afterwards, relative to the project folder.
 By default the first component's `ROOT` index.
 
-|`[[component]]`
+|`+[[component]]+`
 |A component to make, as a table.
 With none, an Antora template has one default component.
 Its keys are `name` (default `+{{name}}+`), `path` (relative to the project folder, default `.`), `title` (default `+{{title}}+`), `modules` (default `["ROOT"]`, which must include `ROOT`) and `[component.attributes]`, whose values are strings.
