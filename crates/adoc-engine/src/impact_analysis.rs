@@ -200,7 +200,9 @@ impl Engine {
                     ExportTarget::Component { name, version } => {
                         PublicationSelection::Component { name, version }
                     }
-                    ExportTarget::Navigation(files) => PublicationSelection::Navigation(files),
+                    ExportTarget::Navigation(files) | ExportTarget::Branch { files, .. } => {
+                        PublicationSelection::Navigation(files)
+                    }
                 };
                 Some(Publication {
                     name: profile.name.clone(),

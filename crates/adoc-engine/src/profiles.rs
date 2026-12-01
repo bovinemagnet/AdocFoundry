@@ -317,7 +317,7 @@ impl Engine {
                     ));
                 }
             }
-            ExportTarget::Navigation(files) => {
+            ExportTarget::Navigation(files) | ExportTarget::Branch { files, .. } => {
                 for file in files {
                     if !file.is_file() {
                         problems.push(format!("its navigation file {} is missing", file.display()));

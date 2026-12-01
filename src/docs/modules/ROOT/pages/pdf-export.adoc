@@ -95,6 +95,103 @@ A reference to any other page is plain text, never an address guessed from the t
 
 The book's title can be overridden with a `pdf-title` attribute in the component's or playbook's `asciidoc.attributes`.
 
+A page marked `:exclude-export:` is left out of the book; see xref:#exclude-export[Leaving pages out of a book].
+
+[[exporting-a-branch]]
+== Exporting part of the navigation
+
+Export as Single PDF… exports what is under a row as one PDF book, asking where to save it.
+It is in the right-click menu (also kbd:[Shift+F10]) of rows in Navigation and of module rows in Modules.
+The suggested file name is the row's text in lower case, joined by hyphens, such as `getting-started.pdf`.
+When it finishes, the notification gives the number of pages, how many were left out by `:exclude-export:`, and the first warning, as other exports do.
+
+The menu offers it on these rows.
+
+A component version's row in Navigation::
+When the component has navigation.
+The book is the whole component, exactly as Export Component to PDF… makes it.
+
+A titled list, or an entry with entries under it::
+A titled list is `.User Guide` or `.xref:index.adoc[User Guide]`.
+The book is that branch.
+
+A module's row in Modules::
+When the component's navigation (the `nav` list in `antora.yml`) has navigation files in that module.
+The book is those files.
+When that navigation is a single titled list, the book is that list.
+
+It is not offered on an entry with nothing under it, where Export Page to PDF… does the work, nor on a module with no navigation file.
+The navigation gives the book its structure and order, as it gives the site its menu.
+
+A book made from a branch is laid out as follows.
+
+* The lead page is the preface.
+It is the page the row's entry, or the titled list's title, links to.
+When the row links to no page, it is the first page of the branch.
+It comes first, before the chapters, as a component book's start page does.
+* The entries under the row are the chapters, and nested entries are sections.
+* An entry with no page is a heading at its depth.
+* Each page appears once, where the branch first lists it.
+* A page's own sections move down by its depth, as in a component book.
+* There are no part pages, and the component's start page is not added.
+
+Cross references and the theme are handled as in a component book.
+A reference to a page in the book is an internal link.
+One to a page outside the branch links to the site address (`[pdf] site_url`, else the playbook's `site.url`) when there is one, and is plain text otherwise.
+The theme is the export's own, else `pdf-theme` in the component's `antora.yml` or the playbook, else `[pdf] theme`.
+
+The title page comes from the lead page's own header.
+Only attribute entries in the header count; an author line or a revision line under the title does not.
+
+* The title is the lead page's `:pdf-title:`, else the titled list's title or the entry's text.
+A module's navigation with neither takes the component's title.
+* Under it, as a subtitle, is the component's title, when the book's title differs from it.
+* `:author:` (or `:authors:`), `:revnumber:`, `:revdate:`, `:revremark:` and `:title-logo-image:` are taken from the lead page's header when set.
+Otherwise the version line is the component's version, such as "Version 1.0".
+
+A `pdf-title` set for the whole component, in `antora.yml` or the playbook, titles Export Component to PDF… but not a branch.
+
+[[exclude-export]]
+== Leaving pages out of a book
+
+A page can stay in its module, the navigation and the site, yet be left out of exported books.
+Add an attribute entry to its own header.
+
+[source,asciidoc]
+----
+= Internal Notes
+:exclude-export:
+----
+
+The entry is read only from the page's own main header, as `:export-read-only:` is.
+An entry after the header, in the body, in a comment, in an `ifdef::` conditional, after an `include::` in the header, or in an included file does nothing.
+The last entry in the header decides.
+
+The value says which books leave the page out.
+
+* Empty or `true` leaves it out of every book format.
+* A list of formats, separated by commas or spaces, leaves it out of those books only, as in `:exclude-export: pdf, docx`.
+The formats are `pdf`, `docx`, `epub`, `kindle` and `docbook`, in any case.
+* `false`, or the entry unset (`:exclude-export!:` or `:!exclude-export:`), leaves it in.
+* Any other value leaves the page out of every book and gives a warning naming the value.
+
+This applies to every book: Export as Single PDF…, Export Component to PDF…, the Word, EPUB, Kindle and DocBook component exports, publication profiles with `component` or `nav`, and the command line and MCP exports of a component or profile.
+
+In the book, the page and its contents are not there, nor in its table of contents.
+
+* An entry for the page that still has entries under it becomes a heading with the entry's text, keeping those entries.
+* An entry with nothing left under it goes, and so does a heading or part left empty.
+* An excluded start page or lead page leaves the book with no preface.
+The next page does not take its place.
+* A cross reference to the page is treated as one to a page outside the book: a site link, or plain text.
+
+Each page left out is listed as an information note, with its file and the line of the entry, in the export's diagnostics.
+Information notes never fail an export.
+If every page of a book is excluded, the export is refused with "every page of the book is marked `:exclude-export:`".
+
+Exporting the page on its own, with Export Page to PDF… or another format's page export, exports it as asked.
+The attribute governs books only.
+
 [[publication-profiles]]
 == Publication profiles
 

@@ -382,7 +382,7 @@ A missing or damaged state file means the configured depths.
 
 Right-click a row, or the empty space, in Navigation or Modules to open a menu.
 A row that opens a page, which is a navigation entry linking to a page or a page in Modules, first offers that page's commands, then the commands for the whole panel under *All of Navigation* or *All of Modules*.
-A row that opens no page, such as a component version, module, family or navigation heading without a link, and the empty space offer only the panel's commands.
+A row that opens no page, such as a component version, module, family or navigation heading without a link, and the empty space offer only the panel's commands, apart from Export as Single PDF… on the rows that offer it, which comes before them.
 Only New Page Here… and Rename Page… open the page.
 The panel's commands never do.
 
@@ -402,6 +402,10 @@ Export This Level as PDF…::
 Exports the pages listed at that row's level, which are the row and its siblings that open a page, each once and in order.
 Entries linking to a `#fragment` are left out.
 Each page goes to its own PDF in a folder you choose, as in the Files menu.
+
+Export as Single PDF…::
+Exports what is under the row as one PDF book.
+Offered on a component version's row, a titled list or entry with entries under it, and a module's row in Modules when its navigation has files there; see xref:pdf-export.adoc#exporting-a-branch[Exporting part of the navigation].
 
 Show in Graph, Inspect Impact and Delete File…::
 As in a page tab's menu.

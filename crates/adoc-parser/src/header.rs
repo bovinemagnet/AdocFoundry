@@ -1,5 +1,6 @@
 //! What a page's own main header asks of its exports: `:export-read-only:` (the read-only
-//! exports PRD, `docs/prd/PRD-AdocFoundry_READONLY.md`, §5.1).
+//! exports PRD, `docs/prd/PRD-AdocFoundry_READONLY.md`, §5.1) and `:exclude-export:` (#825),
+//! and the entries a book reads from the page that leads it.
 //!
 //! Only the page's own text is read, so a declaration in an included file, `antora.yml`, the
 //! playbook or a profile's attributes never counts, by construction. The header is read as the
@@ -144,9 +145,7 @@ fn conditional(line: &str) -> Option<bool> {
 /// Whether an attribute entry's name is `export-read-only`, set or unset, in any case:
 /// Asciidoctor compares attribute names ignoring case.
 fn read_only_name(name: &str) -> Option<bool> {
-    let unset = name.starts_with('!') || name.ends_with('!');
-    let bare = name.trim_start_matches('!').trim_end_matches('!');
-    bare.eq_ignore_ascii_case(EXPORT_READ_ONLY).then_some(unset)
+    attribute_named(name, EXPORT_READ_ONLY)
 }
 
 /// A document title: AsciiDoc's `= Title` or Markdown's `# Title`.
@@ -222,6 +221,133 @@ pub fn export_read_only(text: &str) -> Result<HeaderReadOnly, HeaderReadOnlyErro
         };
     });
     found
+}
+
+/// The attribute that leaves a page out of exported books (#825).
+pub const EXCLUDE_EXPORT: &str = "exclude-export";
+
+/// A format a book is exported in, as `:exclude-export:` names it.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum BookFormat {
+    Pdf,
+    Docx,
+    Epub,
+    Kindle,
+    DocBook,
+}
+
+impl BookFormat {
+    pub const ALL: [Self; 5] = [
+        Self::Pdf,
+        Self::Docx,
+        Self::Epub,
+        Self::Kindle,
+        Self::DocBook,
+    ];
+
+    /// The name `:exclude-export:` gives it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::Docx => "docx",
+            Self::Epub => "epub",
+            Self::Kindle => "kindle",
+            Self::DocBook => "docbook",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|format| format.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The books a page's header leaves it out of: `:exclude-export:` in its main header, the last
+/// one written. Only an entry plainly in the header counts, as for `:export-read-only:`; one in
+/// a conditional, after an include or in the body leaves the page in every book.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExportExclusion {
+    /// The formats left out; empty when the page is in every book.
+    pub formats: Vec<BookFormat>,
+    /// The declaration, when one leaves the page out of any format.
+    pub range: Option<SourceRange>,
+    /// A value that names no list of formats, read as every format.
+    pub invalid: Option<String>,
+}
+
+impl ExportExclusion {
+    /// Whether a book in `format` leaves the page out.
+    #[must_use]
+    pub fn excludes(&self, format: BookFormat) -> bool {
+        self.formats.contains(&format)
+    }
+}
+
+/// What a page's own main header says about leaving it out of exported books. Empty or `true`
+/// leaves it out of every format, `false` or unset out of none, and a list such as
+/// `pdf, docx` out of those; any other value leaves it out of every format, and says so.
+#[must_use]
+pub fn exclude_export(text: &str) -> ExportExclusion {
+    let mut found = ExportExclusion::default();
+    scan(text, |declaration, place| {
+        let Some(unset) = attribute_named(&declaration.name, EXCLUDE_EXPORT) else {
+            return;
+        };
+        if place != Place::Header {
+            return;
+        }
+        let value = declaration.value.as_deref().map(str::trim).unwrap_or("");
+        let (formats, invalid) = if unset || value.eq_ignore_ascii_case("false") {
+            (Vec::new(), None)
+        } else if value.is_empty() || value.eq_ignore_ascii_case("true") {
+            (BookFormat::ALL.to_vec(), None)
+        } else {
+            let named: Option<Vec<BookFormat>> = value
+                .split([',', ' '])
+                .filter(|name| !name.is_empty())
+                .map(BookFormat::named)
+                .collect();
+            match named {
+                Some(mut formats) => {
+                    formats.sort();
+                    formats.dedup();
+                    (formats, None)
+                }
+                None => (BookFormat::ALL.to_vec(), Some(value.to_owned())),
+            }
+        };
+        let range = (!formats.is_empty()).then_some(declaration.range);
+        found = ExportExclusion {
+            formats,
+            range,
+            invalid,
+        };
+    });
+    found
+}
+
+/// The attribute entries plainly in a page's own main header, in order: what a book reads
+/// from the page that leads it (`pdf-title`, `author`, `revnumber` and the like). An author or
+/// revision line is not an entry and is not among them.
+#[must_use]
+pub fn header_attributes(text: &str) -> Vec<adoc_core::AttributeDeclaration> {
+    let mut entries = Vec::new();
+    scan(text, |declaration, place| {
+        if place == Place::Header {
+            entries.push(declaration.clone());
+        }
+    });
+    entries
+}
+
+/// Whether an attribute entry's name is `wanted`, set or unset (`Some(true)` when unset), in any
+/// case: Asciidoctor compares attribute names ignoring case.
+fn attribute_named(name: &str, wanted: &str) -> Option<bool> {
+    let unset = name.starts_with('!') || name.ends_with('!');
+    let bare = name.trim_start_matches('!').trim_end_matches('!');
+    bare.eq_ignore_ascii_case(wanted).then_some(unset)
 }
 
 /// Where the scan is.
@@ -382,6 +508,88 @@ fn scan(text: &str, mut entry: impl FnMut(&adoc_core::AttributeDeclaration, Plac
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn excluded(text: &str) -> Vec<BookFormat> {
+        exclude_export(text).formats
+    }
+
+    /// #825: empty or `true` leaves a page out of every book, a list out of those named,
+    /// `false` or unset out of none, and the last entry in the header decides.
+    #[test]
+    fn exclude_export_values_name_the_formats() {
+        let all = BookFormat::ALL.to_vec();
+        assert_eq!(excluded("= Page\n\nText.\n"), Vec::new());
+        assert_eq!(excluded("= Page\n:exclude-export:\n"), all);
+        assert_eq!(excluded("= Page\n:Exclude-Export: true\n"), all);
+        assert_eq!(excluded("= Page\n:exclude-export: false\n"), Vec::new());
+        assert_eq!(excluded("= Page\n:exclude-export!:\n"), Vec::new());
+        assert_eq!(excluded("= Page\n:!exclude-export:\n"), Vec::new());
+        assert_eq!(
+            excluded("= Page\n:exclude-export: docx, PDF\n"),
+            vec![BookFormat::Pdf, BookFormat::Docx]
+        );
+        assert_eq!(
+            excluded("= Page\n:exclude-export: epub kindle docbook\n"),
+            vec![BookFormat::Epub, BookFormat::Kindle, BookFormat::DocBook]
+        );
+        assert_eq!(
+            excluded("= Page\n:exclude-export:\n:exclude-export: false\n"),
+            Vec::new()
+        );
+        let exclusion = exclude_export("= Page\n:exclude-export: pdf\n");
+        assert!(exclusion.excludes(BookFormat::Pdf));
+        assert!(!exclusion.excludes(BookFormat::Docx));
+        assert_eq!(exclusion.range, Some(SourceRange::new(7, 27)));
+        assert_eq!(exclusion.invalid, None);
+    }
+
+    /// A value naming no list of formats leaves the page out of every book, and says so.
+    #[test]
+    fn an_unknown_exclude_export_value_leaves_the_page_out_and_says_so() {
+        let exclusion = exclude_export("= Page\n:exclude-export: print\n");
+        assert_eq!(exclusion.formats, BookFormat::ALL.to_vec());
+        assert_eq!(exclusion.invalid.as_deref(), Some("print"));
+        let exclusion = exclude_export("= Page\n:exclude-export: pdf, html\n");
+        assert_eq!(exclusion.formats, BookFormat::ALL.to_vec());
+        assert_eq!(exclusion.invalid.as_deref(), Some("pdf, html"));
+    }
+
+    /// Only an entry plainly in the page's own header counts.
+    #[test]
+    fn exclude_export_counts_only_in_the_header() {
+        for text in [
+            "= Page\n\n:exclude-export:\n",
+            "= Page\n\nText.\n\n:exclude-export:\n",
+            "= Page\n////\n:exclude-export:\n////\n",
+            "= Page\nifdef::draft[]\n:exclude-export:\nendif::[]\n",
+            "= Page\ninclude::partial$attrs.adoc[]\n:exclude-export:\n",
+            "= Page\n// :exclude-export:\n",
+        ] {
+            assert_eq!(excluded(text), Vec::new(), "{text:?}");
+        }
+        assert_eq!(
+            excluded(":exclude-export:\n\nText.\n"),
+            BookFormat::ALL.to_vec()
+        );
+    }
+
+    /// A book reads its lead page's own entries; an author or revision line is not one.
+    #[test]
+    fn header_attributes_are_the_entries_in_the_header() {
+        let text = "= The Guide\nAda Writer\nv2.0, 2026-12-01\n:pdf-title: User Guide\n\
+                    :revnumber: 3.1\n\n:author: Not In The Header\n";
+        let entries: Vec<(String, Option<String>)> = header_attributes(text)
+            .into_iter()
+            .map(|entry| (entry.name, entry.value))
+            .collect();
+        assert_eq!(
+            entries,
+            vec![
+                ("pdf-title".to_owned(), Some("User Guide".to_owned())),
+                ("revnumber".to_owned(), Some("3.1".to_owned())),
+            ]
+        );
+    }
 
     fn policy(text: &str) -> ExportReadOnly {
         export_read_only(text).unwrap().policy

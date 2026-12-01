@@ -1199,3 +1199,29 @@ fn docx_readonly_preserves_relationships() {
         }
     }
 }
+
+/// #825: `:exclude-export:` names the formats it leaves a page out of, so one page can stay in
+/// the Word book and leave the PDF, and another the other way round.
+#[cfg(feature = "typst")]
+#[test]
+fn exclude_export_follows_the_format() {
+    let (directory, root, mut engine) = book_workspace();
+    let mark = |relative: &str, entry: &str| {
+        let path = page(&root, relative);
+        let text = fs::read_to_string(&path).unwrap();
+        let (title, rest) = text.split_once('\n').unwrap();
+        fs::write(&path, format!("{title}\n{entry}\n{rest}")).unwrap();
+    };
+    mark("ROOT/pages/use.adoc", ":exclude-export: pdf");
+    mark("admin/pages/backup.adoc", ":exclude-export: docx");
+    let (pdf, word, _) = both(&mut engine, directory.path(), book());
+    let named = |sources: &[PathBuf], name: &str| sources.iter().any(|path| path.ends_with(name));
+    assert!(
+        !named(&pdf, "use.adoc") && named(&pdf, "backup.adoc"),
+        "{pdf:?}"
+    );
+    assert!(
+        named(&word, "use.adoc") && !named(&word, "backup.adoc"),
+        "{word:?}"
+    );
+}

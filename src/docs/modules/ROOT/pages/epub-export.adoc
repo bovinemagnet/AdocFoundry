@@ -70,6 +70,7 @@ A page exports as an article.
 A component version, or a list of navigation files, exports as a book from the navigation, each page once.
 Unsaved edits are exported, because the export reads open buffers.
 The export selects the same pages as the PDF, Word and Kindle exports.
+A page marked `:exclude-export:` (or naming `epub`) is left out of the book; see xref:pdf-export.adoc#exclude-export[Leaving pages out of a book].
 
 A page whose header says `:export-read-only:` is refused for EPUB, since an EPUB carries no editing restriction; see xref:read-only-exports.adoc[Read-only exports].
 

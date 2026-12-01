@@ -5471,10 +5471,11 @@ fn the_panel_menu_acts_on_its_panel_only(cx: &mut TestAppContext) {
     let tabs = cx.update(|_, cx| workspace.read(cx).tab_count(cx));
 
     // Right-click a page's row: its own commands (New Page Here…, Rename Page…, Export This
-    // Level as PDF…, Show in Graph, Inspect Impact and, with somewhere to keep deleted files,
-    // Delete File…), then All of Navigation's, Expand All first.
+    // Level as PDF…, Export as Single PDF… for an entry with entries under it, Show in Graph,
+    // Inspect Impact and, with somewhere to keep deleted files, Delete File…), then All of
+    // Navigation's, Expand All first.
     let deletes = cx.update(|_, cx| app.read(cx).engine.can_delete_files());
-    pick_from_menu("nav-row-1", 6 + usize::from(deletes), &mut cx);
+    pick_from_menu("nav-row-1", 7 + usize::from(deletes), &mut cx);
     let navigation = rows(&workspace, Navigation, &mut cx);
     assert!(
         navigation.contains(&"      Linux".to_owned()),
@@ -5491,10 +5492,11 @@ fn the_panel_menu_acts_on_its_panel_only(cx: &mut TestAppContext) {
         "no page opened"
     );
 
-    // Collapse One Level, twice: Install, then Home.
+    // Collapse One Level, twice: Install, then Home. A version's row offers Export as Single
+    // PDF… first.
     for _ in 0..2 {
         click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-        cx.simulate_keystrokes("down down down enter");
+        cx.simulate_keystrokes("down down down down enter");
         cx.run_until_parked();
     }
     assert_eq!(
@@ -5514,6 +5516,132 @@ fn the_panel_menu_acts_on_its_panel_only(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up enter");
     cx.run_until_parked();
     assert_eq!(rows(&workspace, Navigation, &mut cx), NAV_AT_TWO);
+}
+
+/// #825: the rows that export as one book are a component version with navigation, a titled
+/// list or an entry with entries under it, and a module with navigation; a leaf entry and a
+/// module without navigation are not.
+#[gpui::test]
+fn rows_that_export_as_one_book(cx: &mut TestAppContext) {
+    let (directory, app, _workspace, mut cx) = expansion_workspace(Settings::default(), cx);
+    let root = adoc_index::normalize_path(directory.path());
+    let nav = root.join("guide-2.0/modules/ROOT/nav.adoc");
+    let (navigation, families) = cx.update(|_, cx| {
+        let engine = &app.read(cx).engine;
+        (
+            crate::sidebar::navigation(engine),
+            crate::sidebar::families(engine),
+        )
+    });
+    let guide = &navigation[0];
+    assert_eq!(
+        guide.book,
+        Some(adoc_engine::ExportTarget::Component {
+            name: "guide".to_owned(),
+            version: Some("2.0".to_owned()),
+        })
+    );
+    let home = &guide.children[0];
+    let install = &home.children[0];
+    let linux = &install.children[0];
+    let faq = &guide.children[1];
+    let text = std::fs::read_to_string(&nav).unwrap();
+    let entry = |line: &str| {
+        let start = text.find(line).unwrap();
+        Some(adoc_engine::ExportTarget::Branch {
+            files: vec![nav.clone()],
+            entry: Some(SourceRange::new(start, start + line.len())),
+        })
+    };
+    assert_eq!(home.book, entry("* xref:index.adoc[Home]"));
+    assert_eq!(install.book, entry("** xref:install.adoc[Install]"));
+    assert_eq!((linux.book.as_ref(), faq.book.as_ref()), (None, None));
+
+    let modules = &families[0].children;
+    let module = |name: &str| modules.iter().find(|module| module.label == name).unwrap();
+    assert_eq!(
+        module("ROOT").book,
+        Some(adoc_engine::ExportTarget::Branch {
+            files: vec![nav.clone()],
+            entry: None,
+        })
+    );
+    assert_eq!(module("extra").book, None);
+    assert_eq!(
+        crate::sidebar::book_file_name("Getting Started: v2 & More", "pdf"),
+        "getting-started-v2-more.pdf"
+    );
+    assert_eq!(crate::sidebar::book_file_name(" -- ", "pdf"), "book.pdf");
+}
+
+/// #825: a book's notification says how many pages were left out, and counts as warnings only
+/// what is not an information note.
+#[test]
+fn the_export_message_names_pages_left_out() {
+    use adoc_core::DiagnosticSeverity::{Information, Warning};
+    let output = PathBuf::from("/out/guide.pdf");
+    let note = |severity, message: &str| adoc_engine::ExportDiagnostic {
+        severity,
+        message: message.to_owned(),
+        location: None,
+    };
+    let summary = |excluded: Vec<PathBuf>, diagnostics| adoc_engine::ExportSummary {
+        output: output.clone(),
+        pages: 12,
+        sources: Vec::new(),
+        diagnostics,
+        look: None,
+        pdf_look: None,
+        protected: false,
+        excluded,
+    };
+    let left_out = note(Information, "left out of the book");
+    assert_eq!(
+        crate::workspace_view::export_message(
+            &output,
+            &Ok(summary(
+                vec![PathBuf::from("a.adoc"), PathBuf::from("b.adoc")],
+                vec![
+                    left_out.clone(),
+                    left_out.clone(),
+                    note(Warning, "no image")
+                ]
+            ))
+        ),
+        "Exported guide.pdf (12 pages); 2 pages left out (:exclude-export:); 1 warning: no image"
+    );
+    assert_eq!(
+        crate::workspace_view::export_message(
+            &output,
+            &Ok(summary(vec![PathBuf::from("a.adoc")], vec![left_out]))
+        ),
+        "Exported guide.pdf (12 pages); 1 page left out (:exclude-export:)"
+    );
+}
+
+/// #825: Export as Single PDF… on an entry's row asks where to save and writes its branch as
+/// one book: the entry's page first, then the pages under it, each once.
+#[gpui::test]
+fn export_as_single_pdf_writes_the_branch(cx: &mut TestAppContext) {
+    let (directory, app, _workspace, mut cx) = expansion_workspace(Settings::default(), cx);
+    let events = cx.update(|_, cx| app.update(cx, |app, _| app.engine.subscribe()));
+    let output = directory.path().join("home.pdf");
+    // Home's menu: New Page Here…, Rename Page…, Export This Level as PDF…, then this.
+    pick_from_menu("nav-row-1", 4, &mut cx);
+    let result = finish_export(&app, &events, &output, &mut cx);
+    let summary = result.as_ref().expect("the book is written");
+    assert!(std::fs::read(&output).unwrap().starts_with(b"%PDF-"));
+    let names: Vec<String> = summary
+        .sources
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["index.adoc", "install.adoc", "linux.adoc"]);
+    assert!(
+        crate::workspace_view::export_message(&output, &result).starts_with("Exported home.pdf ("),
+        "{}",
+        crate::workspace_view::export_message(&output, &result)
+    );
 }
 
 #[gpui::test]
@@ -5553,9 +5681,9 @@ fn each_panel_keeps_its_branches_when_switching(cx: &mut TestAppContext) {
 fn collapsing_hands_the_selection_to_the_row_still_shown(cx: &mut TestAppContext) {
     use adoc_engine::SidebarPanel::Navigation;
     let (_directory, _app, workspace, mut cx) = expansion_workspace(Settings::default(), cx);
-    // Expand All, then select 2.0's Linux, row 3.
+    // Expand All (after the version's Export as Single PDF…), then select 2.0's Linux, row 3.
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down enter");
+    cx.simulate_keystrokes("down down enter");
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     click("nav-row-3", &mut cx);
@@ -5565,12 +5693,12 @@ fn collapsing_hands_the_selection_to_the_row_still_shown(cx: &mut TestAppContext
     assert_eq!(selected(&mut cx).as_deref(), Some("Linux"));
     // Collapse One Level closes Install, hiding Linux: Install is selected.
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down down down enter");
+    cx.simulate_keystrokes("down down down down enter");
     cx.run_until_parked();
     assert_eq!(selected(&mut cx).as_deref(), Some("Install"));
     // Collapse All: the version row.
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down down enter");
+    cx.simulate_keystrokes("down down down enter");
     cx.run_until_parked();
     assert_eq!(selected(&mut cx).as_deref(), Some("Guide 2.0"));
 }
@@ -6837,10 +6965,11 @@ fn a_branch_closed_over_the_active_page_stays_closed(cx: &mut TestAppContext) {
     let pages = adoc_index::normalize_path(directory.path()).join("guide-2.0/modules/ROOT/pages");
     let linux = pages.join("linux.adoc");
     open_as(&workspace, &linux, Persistent, &mut cx);
-    // Collapse All, then the same page again: nothing reopens.
+    // Collapse All (after the version's Export as Single PDF…), then the same page again:
+    // nothing reopens.
     cx.update(|window, cx| window.draw(cx).clear(cx));
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down down enter");
+    cx.simulate_keystrokes("down down down enter");
     cx.run_until_parked();
     assert_eq!(
         rows(&workspace, Navigation, &mut cx),

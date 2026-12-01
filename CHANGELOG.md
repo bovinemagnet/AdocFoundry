@@ -4,6 +4,15 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ## Unreleased
 
+### Added
+
+- Export as Single PDF… (#825) in the right-click menu of Navigation rows and of module rows in Modules: a component version, a titled list or an entry with entries under it, or a module with navigation, exported as one PDF book with a title page, a table of contents and internal links, in the workspace's theme. The lead page, the entry's own or else the branch's first, is the preface; the entries under it are the chapters. The title page comes from the lead page's header: `pdf-title`, else the list's title or the entry's text, else the component's title, with the component's title beneath, and its `author`, `revnumber`, `revdate`, `revremark` and `title-logo-image`. A `pdf-title` for the whole component titles a component book only. Not offered on an entry with nothing under it, or a module with no navigation.
+- `:exclude-export:` (#825) in a page's own header leaves the page out of exported books while it stays in the module, the navigation and the site: empty or `true` for every format, or a list from `pdf`, `docx`, `epub`, `kindle` and `docbook`. An entry for an excluded page that still has entries under it becomes a heading; an excluded start or lead page leaves no preface; a cross reference to it becomes a site link or text. Each page left out is an information note in the export's diagnostics, and the app's notification says how many; any other value leaves the page out and warns. A page exported on its own is exported as asked.
+
+### Changed
+
+- An export's notification in the app counts only warnings and errors as warnings, not information notes such as an EPUB's "dated with the time of the export".
+
 ### Fixed
 
 - After the last tab was closed, Open Folder from the ☰ menu did nothing (#824), nor did any other command from the menus or the keyboard: focus stayed with the closed page's editor, and commands were sent from there to nothing. Closing the tab that has focus now hands it to the next tab, or to the window when none is left.

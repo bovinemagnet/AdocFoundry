@@ -72,6 +72,14 @@ pub enum ExportTarget {
     /// Navigation files, as a book in the order given, titled after the first file's
     /// component version.
     Navigation(Vec<PathBuf>),
+    /// One branch of the navigation, as a book (#825): the entry whose line is at `entry` in
+    /// the first of `files` and everything under it, or, with no entry, all of `files` (a
+    /// module's navigation). Its lead page, the entry's own or else the branch's first, is the
+    /// preface, and that page's header gives the title page.
+    Branch {
+        files: Vec<PathBuf>,
+        entry: Option<adoc_core::SourceRange>,
+    },
 }
 
 /// A PDF export request: `CommandArgs::Export`.
@@ -314,6 +322,9 @@ pub struct ExportSummary {
     pub pdf_look: Option<Box<PdfLook>>,
     /// The output carries an editing restriction its pages asked for (`:export-read-only:`).
     pub protected: bool,
+    /// The pages left out of a book because they are marked `:exclude-export:` (#825), in the
+    /// book's order; each also has an information note in `diagnostics`.
+    pub excluded: Vec<PathBuf>,
 }
 
 /// The theme a PDF export used and the folders its fonts were looked for in, each with what
@@ -451,6 +462,8 @@ enum Plan {
     Article(PathBuf),
     Book {
         title: String,
+        /// Under the title on the title page: a branch's component (#825).
+        subtitle: Option<String>,
         attributes: BTreeMap<String, String>,
         items: Vec<PlanItem>,
     },
@@ -489,6 +502,145 @@ impl Plan {
                 .collect(),
         }
     }
+
+    /// Leaves the `excluded` pages out of a book (#825). An excluded page with something still
+    /// under it becomes a heading with its entry's text; one with nothing under it goes, as
+    /// does an excluded preface, which nothing replaces. A heading or part left with nothing
+    /// under it goes too. An article is never changed.
+    fn exclude(&mut self, excluded: &HashSet<PathBuf>) {
+        let Self::Book { items, .. } = self else {
+            return;
+        };
+        // Walked from the end, so what is under an item is decided before the item.
+        let original = std::mem::take(items);
+        let mut kept: Vec<PlanItem> = Vec::with_capacity(original.len());
+        let mut next_depth: Option<u8> = None;
+        for item in original.into_iter().rev() {
+            let depth = item.depth();
+            let under_now = kept.last().is_some_and(|next| next.depth() > depth);
+            let had_under = next_depth.is_some_and(|next| next > depth);
+            next_depth = Some(depth);
+            let item = match item {
+                PlanItem::Page {
+                    path,
+                    depth,
+                    nav_title,
+                    preface,
+                } if excluded.contains(&path) => {
+                    (under_now && !preface).then(|| PlanItem::Heading {
+                        title: nav_title.unwrap_or_else(|| file_title(&path)),
+                        depth,
+                    })
+                }
+                PlanItem::Heading { .. } | PlanItem::Part(_) if had_under && !under_now => None,
+                item => Some(item),
+            };
+            kept.extend(item);
+        }
+        kept.reverse();
+        *items = kept;
+    }
+}
+
+#[cfg(feature = "export")]
+impl PlanItem {
+    /// How deep the item is: a part is above every chapter.
+    fn depth(&self) -> u8 {
+        match self {
+            Self::Part(_) => 0,
+            Self::Heading { depth, .. } | Self::Page { depth, .. } => *depth,
+        }
+    }
+}
+
+/// The navigation entry whose line starts where `range` does, at any depth.
+#[cfg(feature = "export")]
+fn nav_entry_at(items: &[NavItem], range: adoc_core::SourceRange) -> Option<&NavItem> {
+    items.iter().find_map(|item| {
+        if item.source.range.start == range.start {
+            Some(item)
+        } else {
+            nav_entry_at(&item.children, range)
+        }
+    })
+}
+
+/// A page's name for a heading, when its navigation entry gives no text.
+#[cfg(feature = "export")]
+fn file_title(path: &Path) -> String {
+    path.file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+}
+
+/// The format `:exclude-export:` names an export by; HTML is never a book.
+#[cfg(feature = "export")]
+fn book_format(format: crate::ExportFormat) -> Option<adoc_parser::BookFormat> {
+    use adoc_parser::BookFormat;
+    match format {
+        crate::ExportFormat::Pdf | crate::ExportFormat::PdfA => Some(BookFormat::Pdf),
+        crate::ExportFormat::Docx => Some(BookFormat::Docx),
+        crate::ExportFormat::Epub => Some(BookFormat::Epub),
+        crate::ExportFormat::Kindle => Some(BookFormat::Kindle),
+        crate::ExportFormat::DocBook => Some(BookFormat::DocBook),
+        crate::ExportFormat::Html => None,
+    }
+}
+
+#[cfg(feature = "export")]
+fn every_page_excluded() -> EngineError {
+    EngineError::NotFound(format!(
+        "every page of the book is marked `:{}:`",
+        adoc_parser::EXCLUDE_EXPORT
+    ))
+}
+
+/// The pages of a book marked `:exclude-export:` for `format`, with a note for each and a
+/// warning for each value that names no formats (#825). An article excludes nothing: a page
+/// exported on its own is exported as asked.
+#[cfg(feature = "export")]
+fn excluded_pages<'a>(
+    plan: &Plan,
+    pages: impl Iterator<Item = (&'a Path, &'a str)>,
+    format: Option<adoc_parser::BookFormat>,
+) -> (Vec<PathBuf>, Vec<ExportDiagnostic>) {
+    let mut excluded = Vec::new();
+    let mut notes = Vec::new();
+    let (Plan::Book { .. }, Some(format)) = (plan, format) else {
+        return (excluded, notes);
+    };
+    for (path, text) in pages {
+        let exclusion = adoc_parser::exclude_export(text);
+        let Some(range) = exclusion.range else {
+            continue;
+        };
+        let line = u32::try_from(text[..range.start].matches('\n').count() + 1).unwrap_or(u32::MAX);
+        if let Some(value) = &exclusion.invalid {
+            notes.push(ExportDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                message: format!(
+                    "`:{}:` names no formats (`{value}`), so the page is left out of every book; \
+                     name them from {}",
+                    adoc_parser::EXCLUDE_EXPORT,
+                    adoc_parser::BookFormat::ALL
+                        .map(adoc_parser::BookFormat::name)
+                        .join(", ")
+                ),
+                location: Some((path.to_path_buf(), line)),
+            });
+        }
+        if exclusion.excludes(format) {
+            excluded.push(path.to_path_buf());
+            notes.push(ExportDiagnostic {
+                severity: DiagnosticSeverity::Information,
+                message: format!(
+                    "left out of the book: the page is marked `:{}:`",
+                    adoc_parser::EXCLUDE_EXPORT
+                ),
+                location: Some((path.to_path_buf(), line)),
+            });
+        }
+    }
+    (excluded, notes)
 }
 
 /// What a job is to write, and how.
@@ -509,6 +661,11 @@ enum Request {
 
 #[cfg(feature = "export")]
 impl Request {
+    /// The format `:exclude-export:` names this export's books by.
+    fn book_format(&self) -> Option<adoc_parser::BookFormat> {
+        book_format(self.format(&crate::Settings::default()).0)
+    }
+
     /// Whether the views exported need formulas rendered as images: a Word document's do.
     fn draws_formulas(&self) -> bool {
         match self {
@@ -707,6 +864,10 @@ struct Job {
     in_batch: bool,
     /// The editing restriction the output is to carry, decided before the job started.
     protection: crate::ExportProtection,
+    /// What the plan says before anything is written: the pages left out of a book (#825).
+    notes: Vec<ExportDiagnostic>,
+    /// Those pages, in the book's order.
+    excluded: Vec<PathBuf>,
 }
 
 /// `export.pdf_pages` under way: its pages are exported one after another, so a folder of
@@ -1607,7 +1768,7 @@ impl Engine {
                 title.clone_from(pdf_title);
             }
         }
-        let inputs: Vec<_> = plan
+        let mut inputs: Vec<crate::rendered::OwnedInput> = plan
             .paths()
             .iter()
             .map(|path| {
@@ -1620,6 +1781,21 @@ impl Engine {
                 Ok(input)
             })
             .collect::<Result<_, EngineError>>()?;
+        // Pages marked `:exclude-export:`, read from the very text the worker will parse.
+        let (excluded, notes) = excluded_pages(
+            &plan,
+            inputs
+                .iter()
+                .map(|input| (input.path.as_path(), &*input.text)),
+            request.book_format(),
+        );
+        if !excluded.is_empty() {
+            plan.exclude(&excluded.iter().cloned().collect());
+            inputs.retain(|input| !excluded.contains(&input.path));
+            if inputs.is_empty() {
+                return Err(every_page_excluded());
+            }
+        }
         // Read-only exports: the pages' own headers, read from the very text the worker will
         // parse, decide once, before anything is parsed or written.
         let protection = self.protection_of(
@@ -1641,6 +1817,8 @@ impl Engine {
                 keep_result,
                 in_batch,
                 protection,
+                notes,
+                excluded,
             },
         );
         let parser = self.document_parser();
@@ -1672,7 +1850,7 @@ impl Engine {
         format: crate::ExportFormat,
     ) -> Result<crate::ExportProtection, EngineError> {
         let plan = self.export_plan(target)?;
-        let texts = plan
+        let mut texts = plan
             .paths()
             .iter()
             .map(|path| {
@@ -1683,6 +1861,16 @@ impl Engine {
                     })
             })
             .collect::<Result<Vec<_>, EngineError>>()?;
+        // A page left out of the book asks nothing of it.
+        let (excluded, _) = excluded_pages(
+            &plan,
+            texts.iter().map(|(path, text)| (path.as_path(), &**text)),
+            book_format(format),
+        );
+        texts.retain(|(path, _)| !excluded.contains(path));
+        if texts.is_empty() {
+            return Err(every_page_excluded());
+        }
         // A PDF claims the standards `[pdf]` names, as an export of it would.
         #[cfg(feature = "typst")]
         let standard = (format == crate::ExportFormat::Pdf)
@@ -1737,6 +1925,7 @@ impl Engine {
                     })?;
                 self.book_plan(&context.component, context.version.as_deref(), Some(files))
             }
+            ExportTarget::Branch { files, entry } => self.branch_plan(files, *entry),
         }
     }
 
@@ -1827,12 +2016,33 @@ impl Engine {
                 "component `{name}` lists no pages in its navigation"
             )));
         }
+        let attributes = self.book_attributes(component);
+        // A PDF takes `pdf-title` in its place (`start_export_job`).
+        let title = component
+            .title
+            .clone()
+            .unwrap_or_else(|| component.name.clone());
+        Ok(Plan::Book {
+            title,
+            subtitle: None,
+            attributes,
+            items,
+        })
+    }
+
+    /// What a book of `component` is read with: the component's attributes, then the
+    /// playbook's, then the authoring profile's, as a book with a table of contents, and the
+    /// component's version as its revision unless they give one.
+    fn book_attributes(
+        &self,
+        component: &adoc_antora::ComponentDescriptor,
+    ) -> BTreeMap<String, String> {
         let mut attributes: BTreeMap<String, String> = component
             .asciidoc_attributes
             .iter()
             .map(|(name, value)| (name.clone(), value.trim_end_matches('@').to_owned()))
             .collect();
-        if let Some(playbook) = antora.playbook() {
+        if let Some(playbook) = self.workspace.antora.playbook() {
             for (name, value) in &playbook.asciidoc_attributes {
                 attributes
                     .entry(name.clone())
@@ -1851,13 +2061,142 @@ impl Engine {
         {
             attributes.entry("revnumber".to_owned()).or_insert(version);
         }
-        // A PDF takes `pdf-title` in its place (`start_export_job`).
-        let title = component
+        attributes
+    }
+
+    /// One branch of the navigation as a book (#825), [`ExportTarget::Branch`]. Its lead page,
+    /// the entry's own, else the first page of the branch, is the preface; the entries under
+    /// the entry are the chapters, and nested ones sections, each page once, as in a component
+    /// book. A navigation that is one titled list is that list's branch.
+    ///
+    /// The title page is the lead page's: its `pdf-title`, else the entry's text, else the
+    /// component's title, with the component's title under a title of its own; its `author`,
+    /// `authors`, `revnumber`, `revdate`, `revremark` and `title-logo-image` entries, else the
+    /// component's version. A `pdf-title` set for the whole component does not title a branch.
+    fn branch_plan(
+        &self,
+        files: &[PathBuf],
+        entry: Option<adoc_core::SourceRange>,
+    ) -> Result<Plan, EngineError> {
+        let antora = &self.workspace.antora;
+        let context = files
+            .first()
+            .and_then(|file| antora.context_for_path(file))
+            .ok_or_else(|| {
+                EngineError::NotFound(
+                    "the navigation files are not in an Antora component".to_owned(),
+                )
+            })?;
+        let component = antora
+            .component(&context.component, context.version.as_deref())
+            .ok_or_else(|| {
+                EngineError::NotFound(format!(
+                    "no Antora component `{}` in the workspace",
+                    context.component
+                ))
+            })?;
+        let trees = self
+            .nav_trees_of(files)
+            .map_err(|error| EngineError::NotFound(error.to_string()))?;
+        let all: Vec<NavItem> = trees.iter().flat_map(|tree| tree.items.clone()).collect();
+        let root = match entry {
+            Some(range) => {
+                let found = trees
+                    .first()
+                    .and_then(|tree| nav_entry_at(&tree.items, range));
+                Some(found.cloned().ok_or_else(|| {
+                    EngineError::NotFound(
+                        "the navigation entry is no longer there; the navigation file changed"
+                            .to_owned(),
+                    )
+                })?)
+            }
+            None => match all.as_slice() {
+                [only] if only.list_title && !only.children.is_empty() => Some(only.clone()),
+                _ => None,
+            },
+        };
+        let (root_title, lead, entries) = match &root {
+            Some(root) => (
+                Some(root.title.clone()),
+                self.nav_page(root),
+                root.children.clone(),
+            ),
+            None => (None, None, all),
+        };
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        if let Some(lead) = &lead {
+            seen.insert(lead.clone());
+            items.push(PlanItem::Page {
+                path: lead.clone(),
+                depth: 1,
+                nav_title: root_title.clone(),
+                preface: true,
+            });
+        }
+        self.plan_entries(&entries, 1, &mut items, &mut seen);
+        // With no page of its own, the branch is led by its first.
+        let lead = match lead {
+            Some(lead) => lead,
+            None => {
+                let first = items.iter_mut().find_map(|item| match item {
+                    PlanItem::Page { path, preface, .. } => {
+                        *preface = true;
+                        Some(path.clone())
+                    }
+                    _ => None,
+                });
+                first.ok_or_else(|| {
+                    EngineError::NotFound("this part of the navigation lists no pages".to_owned())
+                })?
+            }
+        };
+        let header: Vec<(String, String)> = self
+            .parse_input_for_path(&lead)
+            .map(|input| {
+                adoc_parser::header_attributes(&input.text)
+                    .into_iter()
+                    .filter_map(|entry| Some((entry.name, entry.value?)))
+                    .filter(|(name, value)| !name.contains('!') && !value.trim().is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let own = |wanted: &str| {
+            header
+                .iter()
+                .rev()
+                .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+                .map(|(_, value)| value.trim().to_owned())
+        };
+        let mut attributes = self.book_attributes(component);
+        attributes.remove("pdf-title");
+        for name in [
+            "author",
+            "authors",
+            "revnumber",
+            "revdate",
+            "revremark",
+            "title-logo-image",
+        ] {
+            if let Some(value) = own(name) {
+                attributes.insert(name.to_owned(), value);
+            }
+        }
+        let component_title = component
             .title
             .clone()
             .unwrap_or_else(|| component.name.clone());
+        let title = own("pdf-title")
+            .or(root_title)
+            .unwrap_or_else(|| component_title.clone());
+        if let Some(pdf_title) = own("pdf-title") {
+            attributes.insert("pdf-title".to_owned(), pdf_title);
+        }
+        let subtitle = (title != component_title).then_some(component_title);
         Ok(Plan::Book {
             title,
+            subtitle,
             attributes,
             items,
         })
@@ -2036,10 +2375,14 @@ impl Engine {
         }
     }
 
-    pub(crate) fn export_finished(&mut self, job: u64, result: Result<ExportSummary, String>) {
+    pub(crate) fn export_finished(&mut self, job: u64, mut result: Result<ExportSummary, String>) {
         let Some(state) = self.export.jobs.remove(&job) else {
             return;
         };
+        if let Ok(summary) = &mut result {
+            summary.diagnostics.extend(state.notes.iter().cloned());
+            summary.excluded.clone_from(&state.excluded);
+        }
         if state.keep_result {
             self.export.finished.insert(job, result.clone());
         }
@@ -2366,6 +2709,7 @@ enum Arranged {
     Article(ViewTree),
     Book {
         title: String,
+        subtitle: Option<String>,
         attributes: BTreeMap<String, String>,
         items: Vec<ArrangedItem>,
     },
@@ -2395,6 +2739,7 @@ fn arrange(plan: &Plan, views: Vec<(PathBuf, ViewTree)>) -> Arranged {
         Plan::Article(path) => Arranged::Article(views.remove(path).unwrap_or_default()),
         Plan::Book {
             title,
+            subtitle,
             attributes,
             items,
         } => {
@@ -2431,6 +2776,7 @@ fn arrange(plan: &Plan, views: Vec<(PathBuf, ViewTree)>) -> Arranged {
                 .collect();
             Arranged::Book {
                 title: title.clone(),
+                subtitle: subtitle.clone(),
                 attributes: attributes.clone(),
                 items,
             }
@@ -2465,11 +2811,12 @@ fn to_pdf(arranged: Arranged) -> adoc_pdf::Document {
         }),
         Arranged::Book {
             title,
+            subtitle,
             attributes,
             items,
         } => Document::Book(Book {
             title,
-            subtitle: None,
+            subtitle,
             attributes,
             items: items
                 .into_iter()
@@ -2496,11 +2843,12 @@ fn to_docx(arranged: Arranged) -> adoc_docx::DocxDocument {
         }),
         Arranged::Book {
             title,
+            subtitle,
             attributes,
             items,
         } => DocxDocument::Book(DocxBook {
             title,
-            subtitle: None,
+            subtitle,
             attributes,
             items: items
                 .into_iter()
@@ -2611,6 +2959,7 @@ impl Engine {
                         look: Some(look),
                         pdf_look: None,
                         protected: report_protected,
+                        excluded: Vec::new(),
                     }
                 });
             let _ = sender.send(WorkerMessage::ExportFinished { job, result });
@@ -2870,6 +3219,7 @@ fn typeset(
         look: None,
         pdf_look: None,
         protected: output.protected,
+        excluded: Vec::new(),
     })
 }
 
@@ -3001,6 +3351,7 @@ impl Engine {
                         look: None,
                         pdf_look: None,
                         protected: false,
+                        excluded: Vec::new(),
                     }
                 });
             let _ = sender.send(WorkerMessage::ExportFinished { job, result });
@@ -3115,6 +3466,7 @@ impl Engine {
                         look: None,
                         pdf_look: None,
                         protected: false,
+                        excluded: Vec::new(),
                     }
                 });
             let _ = sender.send(WorkerMessage::ExportFinished { job, result });
@@ -3197,11 +3549,12 @@ fn to_book(arranged: Arranged) -> adoc_ebook::Document {
         }),
         Arranged::Book {
             title,
+            subtitle,
             attributes,
             items,
         } => Document::Book(Plan {
             title,
-            subtitle: None,
+            subtitle,
             attributes,
             items: items
                 .into_iter()
@@ -3359,6 +3712,7 @@ impl Engine {
                         look: None,
                         pdf_look: None,
                         protected: false,
+                        excluded: Vec::new(),
                     }
                 });
             let _ = sender.send(WorkerMessage::ExportFinished { job, result });
@@ -3381,11 +3735,12 @@ fn to_docbook(
         }),
         Arranged::Book {
             title,
+            subtitle,
             attributes,
             items,
         } => DocBookDocument::Book(Book {
             title,
-            subtitle: None,
+            subtitle,
             attributes,
             items: items
                 .into_iter()

@@ -183,6 +183,7 @@ impl Engine {
             look: None,
             pdf_look: None,
             protected: false,
+            excluded: Vec::new(),
         });
         self.emit(EngineEvent::ExportFinished { output, result });
     }
