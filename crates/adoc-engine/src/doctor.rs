@@ -458,7 +458,7 @@ fn find_on(search_path: &OsString, name: &str) -> Option<PathBuf> {
 }
 
 /// Runs `program` with `args` and returns the first line it prints, from standard output or
-/// else standard error (`dot -V` writes there).
+/// else standard error (`dot -V` writes there), or, when it fails, why.
 fn probe(program: &Path, args: &[&str]) -> Result<String, String> {
     let mut child = Command::new(program)
         .args(args)
@@ -496,15 +496,57 @@ fn probe(program: &Path, args: &[&str]) -> Result<String, String> {
     };
     let output = stdout.join().unwrap_or_default();
     let errors = stderr.join().unwrap_or_default();
-    match first_line(&output).or_else(|| first_line(&errors)) {
-        Some(line) => Ok(line.to_owned()),
-        None if status.success() => Err("printed no version".to_owned()),
-        None => Err(format!("exited with {status}")),
+    answer(
+        status.success().then_some(()).ok_or(status),
+        &output,
+        &errors,
+    )
+}
+
+/// What a version command's output says: its first line when it succeeded; when it failed, that
+/// it failed, with the line that best says why, never a line of its error taken for a version
+/// (#824's report showed `file:///…/yargs:3`, the place a Node.js error starts, as the version
+/// of the asciidoctor.js command).
+fn answer(
+    status: Result<(), impl std::fmt::Display>,
+    output: &str,
+    errors: &str,
+) -> Result<String, String> {
+    match status {
+        Ok(()) => first_line(output)
+            .or_else(|| first_line(errors))
+            .map(str::to_owned)
+            .ok_or_else(|| "printed no version".to_owned()),
+        Err(status) => {
+            let lines = || {
+                errors
+                    .lines()
+                    .chain(output.lines())
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+            };
+            // An exception's own message (`SyntaxError: …`), else the last thing it said.
+            let reason = lines()
+                .find(|line| {
+                    line.split_once(':').is_some_and(|(name, _)| {
+                        name.ends_with("Error") || name.ends_with("Exception")
+                    })
+                })
+                .or_else(|| last_line(errors).or_else(|| last_line(output)));
+            Err(match reason {
+                Some(reason) => format!("exited with {status}: {reason}"),
+                None => format!("exited with {status}"),
+            })
+        }
     }
 }
 
 fn first_line(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find(|line| !line.is_empty())
+}
+
+fn last_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).rfind(|line| !line.is_empty())
 }
 
 /// The operating system, with its version where the system says.
@@ -571,6 +613,48 @@ mod tests {
              Tools\n\
              \x20 git:         /usr/bin/git (git version 2.47.0)\n\
              \x20 asciidoctor: not found on PATH\n"
+        );
+    }
+
+    /// #824: a version command that fails is reported as failing, with the error's message,
+    /// not with the first line of its error as the version.
+    #[test]
+    fn a_failed_version_check_says_why() {
+        let node = "file:///home/writer/node_modules/@asciidoctor/cli/node_modules/yargs/yargs:3\n\
+                    export {default} from './build/lib/yargs.js';\n\
+                    ^^^^^^\n\
+                    \n\
+                    SyntaxError: Unexpected token 'export'\n\
+                    \x20   at internalCompileFunction (node:internal/vm:76:18)\n";
+        assert_eq!(
+            answer(Err("exit status: 1"), "", node),
+            Err("exited with exit status: 1: SyntaxError: Unexpected token 'export'".to_owned())
+        );
+        assert_eq!(
+            answer(
+                Err("exit status: 2"),
+                "",
+                "usage: tool [options]\nno such option\n"
+            ),
+            Err("exited with exit status: 2: no such option".to_owned())
+        );
+        assert_eq!(
+            answer(Err("exit status: 1"), "", ""),
+            Err("exited with exit status: 1".to_owned())
+        );
+        // A tool that succeeds keeps its first line, from standard error when that is where it
+        // writes, as `dot -V` does.
+        assert_eq!(
+            answer(Ok::<(), &str>(()), "Asciidoctor 2.0.23\nmore\n", ""),
+            Ok("Asciidoctor 2.0.23".to_owned())
+        );
+        assert_eq!(
+            answer(Ok::<(), &str>(()), "", "dot - graphviz version 12.2.1\n"),
+            Ok("dot - graphviz version 12.2.1".to_owned())
+        );
+        assert_eq!(
+            answer(Ok::<(), &str>(()), "", ""),
+            Err("printed no version".to_owned())
         );
     }
 

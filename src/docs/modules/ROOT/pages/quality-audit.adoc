@@ -118,7 +118,7 @@ The default is `false`.
 The severity of a `quality.*` rule: `off`, `info`, `warning` or `error`.
 Existing diagnostics keep their severity and cannot be set here.
 
-`[[quality.exclusions]]`::
+`+[[quality.exclusions]]+`::
 An accepted finding, with a `rule`, a `resource` and a `reason`.
 See <<exclusions>>.
 

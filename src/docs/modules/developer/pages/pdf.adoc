@@ -276,7 +276,7 @@ The engine builds a `Document::Book` from `Engine::nav_trees`.
 A `Book` is a title, a subtitle, attributes and a list of `BookItem` values: a `Part`, a `Heading` with a depth, or a `Page` (a `PageView` with a key and a depth).
 
 * There is one part per nav file when there are several, titled by the nav list's title if it has one.
-* A nav list title that links to a page (`.xref:index.adoc[Architecture]`) titles the part, and the linked page leads that part as its first chapter.
+* A nav list title that links to a page (`+.xref:index.adoc[Architecture]+`) titles the part, and the linked page leads that part as its first chapter.
 * A page with no title of its own takes the text of its nav entry as its heading.
 * A nav entry with no page is a heading at its depth.
 * Each page appears once, the first time the nav lists it.

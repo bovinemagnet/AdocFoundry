@@ -77,7 +77,7 @@ A `revnumber` such as `v2.0` is shown as "Version 2.0", but one like `vNext` kee
 It lists a page only down to `toclevels`, as a section at its level would be: a chapter is level 1, a page nested one level deeper is level 2, and so on.
 Deeper pages are still bookmarked.
 * When there is more than one navigation file, each becomes a part, titled by its nav list's title if it has one.
-* A nav list title that links to a page, as in `.xref:index.adoc[Architecture]`, names the part, and the linked page leads that part as its first chapter.
+* A nav list title that links to a page, as in `+.xref:index.adoc[Architecture]+`, names the part, and the linked page leads that part as its first chapter.
 * A page with no title of its own, such as an empty file listed in the navigation, takes the text of its navigation entry as its heading.
 * Each top-level navigation entry is a chapter and starts on a new page.
 * Nested entries become sections of their chapter.
@@ -112,7 +112,7 @@ When the component has navigation.
 The book is the whole component, exactly as Export Component to PDF… makes it.
 
 A titled list, or an entry with entries under it::
-A titled list is `.User Guide` or `.xref:index.adoc[User Guide]`.
+A titled list is `.User Guide` or `+.xref:index.adoc[User Guide]+`.
 The book is that branch.
 
 A module's row in Modules::
@@ -434,7 +434,7 @@ A name outside these, including a brand (`fab-`) icon, falls back to the kind's 
 
 These are not supported: the theme's `admonition_icon_<kind>` `image` key, and a block's own `icon` attribute (`[NOTE,icon=...]`).
 Such a block keeps its text label.
-Inline `icon:name[]` macros are not drawn as icons in the PDF; they remain text, as `[name]`.
+Inline `+icon:name[]+` macros are not drawn as icons in the PDF; they remain text, as `[name]`.
 
 PDF/A-2a forbids characters from Unicode's private use area, which Font Awesome's glyphs are, so with `pdf-a-2a` admonitions keep their text labels.
 PDF/A-1a, PDF/A-1b and PDF/UA-1 show the icons.

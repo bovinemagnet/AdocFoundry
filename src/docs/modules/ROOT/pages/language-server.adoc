@@ -50,7 +50,7 @@ On a page, find references lists the xrefs that link to it, including links thro
 It also lists the include directives that include it.
 Those may be relative, written through a declared attribute, or Antora resource ids such as `partial$x.adoc`.
 
-On an anchor (`[[id]]` or `[#id]`), or on a reference to one, it lists every reference to that anchor.
+On an anchor (`+[[id]]+` or `[#id]`), or on a reference to one, it lists every reference to that anchor.
 
 === Rename
 
