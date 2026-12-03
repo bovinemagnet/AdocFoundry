@@ -148,6 +148,12 @@ pub enum CommandArgs {
     Custom(serde_json::Value),
     /// A sidebar tree, for the commands that open and close its branches.
     Panel(crate::SidebarPanel),
+    /// A branch of a sidebar tree, by its key, for `sidebar.expand_below` and
+    /// `sidebar.collapse_below` (#802).
+    Branch {
+        panel: crate::SidebarPanel,
+        key: String,
+    },
     /// A page to make, for `page.new`.
     NewPage(crate::NewPage),
     NewModule(crate::NewModule),

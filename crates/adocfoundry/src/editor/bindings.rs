@@ -700,6 +700,8 @@ mod tests {
             ids::PAGE_NEW_PARTIAL,
             // The Navigation, Modules and Files panels' menus, on the row they were opened on.
             ids::FILE_NEW,
+            ids::SIDEBAR_EXPAND_BELOW,
+            ids::SIDEBAR_COLLAPSE_BELOW,
             ids::NAV_ADD_PAGE,
             ids::EXPORT_PDF_PAGES,
             // Saved by Select Theme… and the appearance commands, which are the app's own.

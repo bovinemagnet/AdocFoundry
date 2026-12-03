@@ -26,6 +26,8 @@ pub mod ids {
     pub const SIDEBAR_COLLAPSE_ALL: CommandId = CommandId::new("sidebar.collapse_all");
     pub const SIDEBAR_COLLAPSE_ONE_LEVEL: CommandId = CommandId::new("sidebar.collapse_one_level");
     pub const SIDEBAR_RESET_EXPANSION: CommandId = CommandId::new("sidebar.reset_expansion");
+    pub const SIDEBAR_EXPAND_BELOW: CommandId = CommandId::new("sidebar.expand_below");
+    pub const SIDEBAR_COLLAPSE_BELOW: CommandId = CommandId::new("sidebar.collapse_below");
     pub const DOCUMENT_SAVE: CommandId = CommandId::new("document.save");
     pub const DOCUMENT_SAVE_ALL: CommandId = CommandId::new("document.save_all");
     pub const DOCUMENT_OVERWRITE: CommandId = CommandId::new("document.overwrite");

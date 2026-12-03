@@ -118,6 +118,9 @@ fn row_id(root: &Path, path: &Path) -> SharedString {
     format!("{}\u{1f}{}", root.display(), path.display()).into()
 }
 
+/// How many folders Expand Below opens at most in Files, which lists folders one at a time.
+pub const EXPAND_BELOW_LIMIT: usize = 500;
+
 pub struct FilesView {
     app: Entity<AppState>,
     workspace: WeakEntity<WorkspaceView>,
@@ -130,6 +133,10 @@ pub struct FilesView {
     forced: BTreeSet<PathBuf>,
     /// A file to select once the folders above it are listed.
     pending_reveal: Option<PathBuf>,
+    /// Expand Below under way: the folder, and how many folders it has opened (#802).
+    expanding: Option<(PathBuf, usize)>,
+    /// A message for the next frame, which has the window to show it in.
+    notice: Option<String>,
     /// The roots the tree was built for, to notice a new workspace.
     roots: Vec<PathBuf>,
     /// The next rebuild selects the active document's row, if it is shown: another tab became
@@ -165,6 +172,7 @@ impl FilesView {
                     return;
                 };
                 this.pending_reveal = None;
+                this.expanding = None;
                 if open {
                     this.expanded.insert(row.path.clone());
                     this.request(&row.path, cx);
@@ -182,6 +190,8 @@ impl FilesView {
             expanded: BTreeSet::new(),
             forced: BTreeSet::new(),
             pending_reveal: None,
+            expanding: None,
+            notice: None,
             roots: Vec::new(),
             follow_active: false,
             _subscriptions: subscriptions,
@@ -200,6 +210,7 @@ impl FilesView {
     /// Rebuilds the rows from the engine's listings, keeping the selection on the same path,
     /// or the nearest folder above it still shown.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.expand_listed(cx);
         let roots = self.app.read(cx).engine.roots().to_vec();
         if roots != self.roots {
             // A new workspace: its roots open, everything else starts closed.
@@ -528,9 +539,100 @@ impl FilesView {
 
     /// Closes every folder, the roots too.
     pub fn collapse_all(&mut self, cx: &mut Context<Self>) {
+        self.expanding = None;
         self.expanded.clear();
         self.forced.clear();
         self.rebuild(cx);
+    }
+
+    /// Whether `dir` or a folder under it is open.
+    pub fn open_below(&self, dir: &Path) -> bool {
+        self.expanded.iter().any(|open| open.starts_with(dir))
+    }
+
+    /// Closes `dir` and every folder under it, so that opening it again shows its folders
+    /// closed, and leaves the rest of the panel as it was (#802).
+    pub fn collapse_below(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        if self
+            .expanding
+            .as_ref()
+            .is_some_and(|(top, _)| top.starts_with(dir))
+        {
+            self.expanding = None;
+        }
+        self.expanded.retain(|open| !open.starts_with(dir));
+        self.forced.retain(|shown| !shown.starts_with(dir));
+        self.rebuild(cx);
+    }
+
+    /// Opens `dir` and then each folder under it as its listing arrives (#802), up to
+    /// [`EXPAND_BELOW_LIMIT`] folders. It never follows a link, and passes over excluded folders
+    /// unless they are shown.
+    pub fn expand_below(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        self.pending_reveal = None;
+        self.expanding = Some((dir.to_path_buf(), 0));
+        if self.expanded.insert(dir.to_path_buf()) {
+            self.request(dir, cx);
+        }
+        self.rebuild(cx);
+    }
+
+    /// Expand Below's next step: opens the folders of each open folder under its folder that is
+    /// listed now, and ends once every open one is listed or the limit is reached.
+    fn expand_listed(&mut self, cx: &mut Context<Self>) {
+        let Some((top, mut opened)) = self.expanding.take() else {
+            return;
+        };
+        let mut waiting = false;
+        let mut stopped = false;
+        let mut queue = vec![top.clone()];
+        let mut newly = Vec::new();
+        {
+            let engine = &self.app.read(cx).engine;
+            let show_excluded = engine.show_excluded();
+            while let Some(dir) = queue.pop() {
+                let entries = match engine.directory_with_excluded(&dir) {
+                    Some(Listing::Loaded(entries)) => entries,
+                    None | Some(Listing::Loading) => {
+                        waiting = true;
+                        continue;
+                    }
+                    Some(Listing::Failed(_)) => continue,
+                };
+                for entry in entries {
+                    let shown =
+                        !entry.excluded || show_excluded || self.forced.contains(&entry.path);
+                    if entry.kind != EntryKind::Directory || !shown {
+                        continue;
+                    }
+                    if !self.expanded.contains(&entry.path) {
+                        if opened == EXPAND_BELOW_LIMIT {
+                            stopped = true;
+                            continue;
+                        }
+                        opened += 1;
+                        self.expanded.insert(entry.path.clone());
+                        newly.push(entry.path.clone());
+                    }
+                    queue.push(entry.path);
+                }
+            }
+        }
+        for dir in &newly {
+            self.request(dir, cx);
+        }
+        if stopped {
+            let name = top.file_name().map_or_else(
+                || top.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            self.notice = Some(format!(
+                "Expand Below opened {EXPAND_BELOW_LIMIT} folders under {name} and stopped there."
+            ));
+            cx.notify();
+        } else if waiting || !newly.is_empty() {
+            self.expanding = Some((top, opened));
+        }
     }
 
     pub fn toggle_excluded(&mut self, cx: &mut Context<Self>) {
@@ -600,6 +702,8 @@ struct RowActions {
     /// The pages Export Pages as PDF exports: the folder's.
     pages: Vec<PathBuf>,
     can_add_to_nav: bool,
+    /// The folder, or a folder under it, is open: Collapse Below has something to close.
+    open_below: bool,
 }
 
 impl RowActions {
@@ -612,6 +716,7 @@ impl RowActions {
             pages: engine.pages_in_folder(&folder),
             folder,
             can_add_to_nav: row.kind == RowKind::File && engine.can_add_to_nav(&row.path),
+            open_below: false,
         }
     }
 }
@@ -738,11 +843,11 @@ fn files_menu(
                 .separator();
         }
         if matches!(row.kind, RowKind::Directory | RowKind::Root) {
-            let files = files.clone();
+            let refreshing = files.clone();
             let dir = row.path.clone();
             menu = menu.item(
                 PopupMenuItem::new("Refresh Folder").on_click(move |_, _, cx| {
-                    let _ = files.update(cx, |files, cx| {
+                    let _ = refreshing.update(cx, |files, cx| {
                         files.app.update(cx, |app, cx| {
                             let _ = app.engine.refresh_directory(&dir);
                             app.drain(cx);
@@ -750,6 +855,23 @@ fn files_menu(
                     });
                 }),
             );
+            let (expanding, expanded) = (files.clone(), row.path.clone());
+            let (collapsing, collapsed) = (files.clone(), row.path.clone());
+            menu = menu
+                .item(
+                    PopupMenuItem::new("Expand Below").on_click(move |_, _, cx| {
+                        let _ = expanding.update(cx, |files, cx| files.expand_below(&expanded, cx));
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("Collapse Below")
+                        .disabled(!actions.open_below)
+                        .on_click(move |_, _, cx| {
+                            let _ = collapsing
+                                .update(cx, |files, cx| files.collapse_below(&collapsed, cx));
+                        }),
+                )
+                .separator();
         }
     }
     let refresh = files.clone();
@@ -772,7 +894,10 @@ fn files_menu(
 }
 
 impl Render for FilesView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(notice) = self.notice.take() {
+            window.push_notification(notice, cx);
+        }
         let files = cx.weak_entity();
         let rows = self.rows.clone();
         let show_excluded = self.app.read(cx).engine.show_excluded();
@@ -788,7 +913,10 @@ impl Render for FilesView {
                   _: &mut Window,
                   cx: &mut Context<TreeState>| {
                 let row = rows.get(&entry.item().id).cloned().map(|row| {
-                    let actions = RowActions::of(&row, &app.read(cx).engine);
+                    let mut actions = RowActions::of(&row, &app.read(cx).engine);
+                    actions.open_below = files
+                        .upgrade()
+                        .is_some_and(|files| files.read(cx).open_below(&row.path));
                     (row, actions)
                 });
                 files_menu(menu, row, files.clone(), show_excluded, can_delete)

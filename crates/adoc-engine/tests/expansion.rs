@@ -440,3 +440,118 @@ fn opening_the_way_to_a_row_records_only_the_branches_it_opens() {
     engine.resolve_expansion(Modules, &tree);
     assert_eq!(expanded(&engine, Modules, &tree), ["c@1", "c@1/a/page"]);
 }
+
+/// Two components, one with a deeper branch, as #802's tests need.
+fn deep_tree() -> Vec<Branch> {
+    vec![
+        branch(
+            "c@1",
+            vec![
+                branch(
+                    "c@1/a",
+                    vec![
+                        branch("c@1/a/page", vec![branch("c@1/a/page/deep", vec![])]),
+                        branch("c@1/a/image", vec![]),
+                    ],
+                ),
+                branch("c@1/b", vec![branch("c@1/b/page", vec![])]),
+            ],
+        ),
+        branch("d@1", vec![branch("d@1/a", vec![])]),
+    ]
+}
+
+/// #802: Expand Below opens a branch and every branch under it, hidden ones too, and Collapse
+/// Below closes them, leaving its ancestors, its siblings and the other panel as they were.
+#[test]
+fn below_a_branch_opens_and_closes_it_and_its_branches_only() {
+    let tree = deep_tree();
+    let mut engine = engine_with(ExpansionPolicy::Depth(0));
+    engine.resolve_expansion(Modules, &tree);
+    engine.resolve_expansion(Navigation, &tree);
+
+    assert!(engine.can_expand_below(Modules, "c@1/a"));
+    assert!(!engine.can_collapse_below(Modules, "c@1/a"), "all closed");
+    assert!(engine.expand_below(Modules, "c@1/a"));
+    assert_eq!(
+        expanded(&engine, Modules, &tree),
+        ["c@1/a", "c@1/a/page", "c@1/a/page/deep", "c@1/a/image"]
+    );
+    assert!(expanded(&engine, Navigation, &tree).is_empty());
+    assert!(!engine.can_expand_below(Modules, "c@1/a"));
+    assert!(!engine.expand_below(Modules, "c@1/a"), "nothing to open");
+
+    engine.expand_all(Modules);
+    assert!(engine.can_collapse_below(Modules, "c@1/a"));
+    assert!(engine.collapse_below(Modules, "c@1/a"));
+    assert_eq!(
+        expanded(&engine, Modules, &tree),
+        ["c@1", "c@1/b", "c@1/b/page", "d@1", "d@1/a"]
+    );
+    // Opening it again shows its children closed.
+    engine.set_branch_expanded(Modules, "c@1/a", true);
+    assert!(!engine.branch_expanded(Modules, "c@1/a/page"));
+    assert!(engine.can_collapse_below(Modules, "c@1/a"));
+
+    // Partly open below: both have something to do.
+    assert!(engine.can_expand_below(Modules, "c@1/a"));
+
+    // A key that is not a branch of the tree changes nothing.
+    let before = expanded(&engine, Modules, &tree);
+    for key in ["nope", "c@1/a/page/deep/leaf"] {
+        assert!(!engine.can_expand_below(Modules, key));
+        assert!(!engine.expand_below(Modules, key));
+        assert!(!engine.collapse_below(Modules, key));
+    }
+    assert_eq!(expanded(&engine, Modules, &tree), before);
+}
+
+/// The commands take a panel and a key, and what they choose is remembered as the user's.
+#[test]
+fn below_a_branch_is_a_command_and_remembered() {
+    use adoc_engine::{commands::ids, CommandArgs, EngineEvent};
+    let directory = tempfile::tempdir().unwrap();
+    let docs = workspace(directory.path(), "docs");
+    let tree = deep_tree();
+    let clock = ManualClock::new();
+
+    let mut engine = remembering(directory.path(), true, &clock);
+    engine.open_workspace(vec![docs.clone()]).unwrap();
+    engine.resolve_expansion(Navigation, &tree);
+    let events = engine.subscribe();
+    let below = |key: &str| CommandArgs::Branch {
+        panel: Navigation,
+        key: key.to_owned(),
+    };
+    // Two levels open by default: Expand Below opens the third, Collapse Below closes the second.
+    engine
+        .invoke(ids::SIDEBAR_EXPAND_BELOW, below("c@1/b"))
+        .unwrap();
+    engine
+        .invoke(ids::SIDEBAR_COLLAPSE_BELOW, below("c@1/a"))
+        .unwrap();
+    assert!(events
+        .try_iter()
+        .any(|event| event == EngineEvent::ExpansionChanged(Navigation)));
+    assert!(engine
+        .invoke(ids::SIDEBAR_EXPAND_BELOW, CommandArgs::Panel(Navigation))
+        .is_err());
+    engine.pump();
+    clock.advance(EXPANSION_SAVE_SETTLE + Duration::from_millis(1));
+    engine.pump();
+    drop(engine);
+
+    let mut engine = remembering(directory.path(), true, &clock);
+    engine.open_workspace(vec![docs]).unwrap();
+    engine.resolve_expansion(Navigation, &tree);
+    assert!(
+        engine.branch_expanded(Navigation, "c@1/b/page"),
+        "opened below, though the default leaves the third level closed"
+    );
+    assert!(
+        !engine.branch_expanded(Navigation, "c@1/a"),
+        "closed below, though the default opens the second level"
+    );
+    assert!(engine.branch_expanded(Navigation, "c@1"), "the default");
+    assert!(engine.branch_expanded(Navigation, "d@1/a"), "the default");
+}

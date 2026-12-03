@@ -217,6 +217,39 @@ impl WorkspaceView {
     }
 }
 
+/// Expand Below and Collapse Below for the branch `key` of `panel`, each disabled when it would
+/// change nothing (#802).
+fn below_items(
+    menu: PopupMenu,
+    panel: SidebarPanel,
+    key: String,
+    app: &Entity<AppState>,
+    cx: &App,
+) -> PopupMenu {
+    let engine = &app.read(cx).engine;
+    let (can_expand, can_collapse) = (
+        engine.can_expand_below(panel, &key),
+        engine.can_collapse_below(panel, &key),
+    );
+    let item = |label: &'static str, command: adoc_engine::CommandId, enabled: bool| {
+        let (app, key) = (app.clone(), key.clone());
+        PopupMenuItem::new(label)
+            .disabled(!enabled)
+            .on_click(move |_, _, cx| {
+                let key = key.clone();
+                app.update(cx, |app, cx| {
+                    let _ = app.invoke(command, CommandArgs::Branch { panel, key }, cx);
+                });
+            })
+    };
+    menu.item(item("Expand Below", ids::SIDEBAR_EXPAND_BELOW, can_expand))
+        .item(item(
+            "Collapse Below",
+            ids::SIDEBAR_COLLAPSE_BELOW,
+            can_collapse,
+        ))
+}
+
 /// The menu of a Navigation or Modules row: what acts on the page it opens, then the panel's
 /// own commands. A row that opens no page (a component, a module, a navigation heading) has
 /// only the panel's.
@@ -241,17 +274,21 @@ pub(super) fn sidebar_row_menu(
                         && adoc_engine::is_asciidoc_path(path)
                 })
         });
+    let row = workspace.upgrade().and_then(|view| {
+        let view = view.read(cx);
+        let nodes = match panel {
+            SidebarPanel::Navigation => &view.nav_nodes,
+            SidebarPanel::Modules => &view.family_nodes,
+        };
+        sidebar::node(nodes, id)
+    });
+    // A branch's own Expand Below and Collapse Below (#802).
+    let branch = row
+        .as_ref()
+        .filter(|row| !row.children.is_empty())
+        .map(|row| row.key.clone());
     // A row that exports as one book, whether or not it opens a page (#825).
-    let book_item = workspace
-        .upgrade()
-        .and_then(|view| {
-            let view = view.read(cx);
-            let nodes = match panel {
-                SidebarPanel::Navigation => &view.nav_nodes,
-                SidebarPanel::Modules => &view.family_nodes,
-            };
-            sidebar::node(nodes, id)
-        })
+    let book_item = row
         .and_then(|row| Some((row.book?, row.label)))
         .map(|(target, title)| {
             let workspace = workspace.clone();
@@ -265,6 +302,10 @@ pub(super) fn sidebar_row_menu(
     let Some(page) = page else {
         let menu = match book_item {
             Some(item) => menu.item(item).separator(),
+            None => menu,
+        };
+        let menu = match branch {
+            Some(key) => below_items(menu, panel, key, app, cx).separator(),
             None => menu,
         };
         return expansion_menu(menu, panel, app, cx);
@@ -322,6 +363,9 @@ pub(super) fn sidebar_row_menu(
         }));
     if can_delete {
         menu = menu.item(act("Delete File…", WorkspaceView::confirm_delete));
+    }
+    if let Some(key) = branch {
+        menu = below_items(menu.separator(), panel, key, app, cx);
     }
     expansion_menu(menu.separator(), panel, app, cx)
 }

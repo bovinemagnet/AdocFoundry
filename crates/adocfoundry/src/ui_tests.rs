@@ -5472,10 +5472,10 @@ fn the_panel_menu_acts_on_its_panel_only(cx: &mut TestAppContext) {
 
     // Right-click a page's row: its own commands (New Page Here…, Rename Page…, Export This
     // Level as PDF…, Export as Single PDF… for an entry with entries under it, Show in Graph,
-    // Inspect Impact and, with somewhere to keep deleted files, Delete File…), then All of
-    // Navigation's, Expand All first.
+    // Inspect Impact and, with somewhere to keep deleted files, Delete File…), the branch's
+    // Expand Below and Collapse Below, then All of Navigation's, Expand All first.
     let deletes = cx.update(|_, cx| app.read(cx).engine.can_delete_files());
-    pick_from_menu("nav-row-1", 7 + usize::from(deletes), &mut cx);
+    pick_from_menu("nav-row-1", 9 + usize::from(deletes), &mut cx);
     let navigation = rows(&workspace, Navigation, &mut cx);
     assert!(
         navigation.contains(&"      Linux".to_owned()),
@@ -5493,10 +5493,10 @@ fn the_panel_menu_acts_on_its_panel_only(cx: &mut TestAppContext) {
     );
 
     // Collapse One Level, twice: Install, then Home. A version's row offers Export as Single
-    // PDF… first.
+    // PDF…, Expand Below and Collapse Below first.
     for _ in 0..2 {
         click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-        cx.simulate_keystrokes("down down down down enter");
+        cx.simulate_keystrokes("down down down down down down enter");
         cx.run_until_parked();
     }
     assert_eq!(
@@ -5681,9 +5681,10 @@ fn each_panel_keeps_its_branches_when_switching(cx: &mut TestAppContext) {
 fn collapsing_hands_the_selection_to_the_row_still_shown(cx: &mut TestAppContext) {
     use adoc_engine::SidebarPanel::Navigation;
     let (_directory, _app, workspace, mut cx) = expansion_workspace(Settings::default(), cx);
-    // Expand All (after the version's Export as Single PDF…), then select 2.0's Linux, row 3.
+    // Expand All (after the version's Export as Single PDF…, Expand Below and Collapse Below),
+    // then select 2.0's Linux, row 3.
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down down enter");
+    cx.simulate_keystrokes("down down down down enter");
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     click("nav-row-3", &mut cx);
@@ -5691,14 +5692,15 @@ fn collapsing_hands_the_selection_to_the_row_still_shown(cx: &mut TestAppContext
         cx.update(|_, cx| workspace.read(cx).selected_row_for_test(Navigation, cx))
     };
     assert_eq!(selected(&mut cx).as_deref(), Some("Linux"));
-    // Collapse One Level closes Install, hiding Linux: Install is selected.
+    // Collapse One Level closes Install, hiding Linux: Install is selected. All is open, so
+    // Expand Below is disabled and passed over.
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down down down down enter");
+    cx.simulate_keystrokes("down down down down down enter");
     cx.run_until_parked();
     assert_eq!(selected(&mut cx).as_deref(), Some("Install"));
     // Collapse All: the version row.
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down down down enter");
+    cx.simulate_keystrokes("down down down down down enter");
     cx.run_until_parked();
     assert_eq!(selected(&mut cx).as_deref(), Some("Guide 2.0"));
 }
@@ -5735,8 +5737,9 @@ fn the_palette_opens_and_closes_the_panel_shown(cx: &mut TestAppContext) {
     );
 }
 
+/// Shift+F10 opens the selected row's menu, as a right-click on it does (#802).
 #[gpui::test]
-fn shift_f10_opens_the_panel_menu(cx: &mut TestAppContext) {
+fn shift_f10_opens_the_selected_row_s_menu(cx: &mut TestAppContext) {
     use adoc_engine::SidebarPanel::{Modules, Navigation};
     let (_directory, _app, workspace, mut cx) = expansion_workspace(Settings::default(), cx);
     let modules = rows(&workspace, Modules, &mut cx);
@@ -5745,15 +5748,152 @@ fn shift_f10_opens_the_panel_menu(cx: &mut TestAppContext) {
     assert_eq!(rows(&workspace, Navigation, &mut cx)[0], "Guide 2.0 -");
     cx.simulate_keystrokes("shift-f10");
     cx.run_until_parked();
-    // Expand All.
-    cx.simulate_keystrokes("down enter");
+    // Export as Single PDF…, then Expand Below: 2.0 opens to Linux, and 1.0 stays as it was.
+    cx.simulate_keystrokes("down down enter");
     cx.run_until_parked();
     let navigation = rows(&workspace, Navigation, &mut cx);
-    assert!(
-        navigation.contains(&"      Linux".to_owned()),
+    assert_eq!(
+        navigation
+            .iter()
+            .filter(|row| row.as_str() == "      Linux")
+            .count(),
+        1,
         "{navigation:#?}"
     );
+    assert_eq!(navigation[0], "Guide 2.0 +");
     assert_eq!(rows(&workspace, Modules, &mut cx), modules);
+}
+
+/// #802: a branch row's Expand Below opens it and every branch under it, and Collapse Below
+/// closes them, leaving the rest of the panel alone; a collapse that hides the selected row
+/// selects the row above it, and a leaf row has neither item.
+#[gpui::test]
+fn expand_and_collapse_below_a_row(cx: &mut TestAppContext) {
+    use adoc_engine::SidebarPanel::Navigation;
+    let (_directory, app, workspace, mut cx) = expansion_workspace(Settings::default(), cx);
+    let deletes = usize::from(cx.update(|_, cx| app.read(cx).engine.can_delete_files()));
+    // Home's menu: New Page Here…, Rename Page…, Export This Level as PDF…, Export as Single
+    // PDF…, Show in Graph, Inspect Impact, Delete File…, then Expand Below and Collapse Below.
+    pick_from_menu("nav-row-1", 7 + deletes, &mut cx);
+    assert_eq!(
+        rows(&workspace, Navigation, &mut cx),
+        [
+            "Guide 2.0 +",
+            "  Home +",
+            "    Install +",
+            "      Linux",
+            "    Install",
+            "  FAQ",
+            "Guide 1.0 +",
+            "  Home +",
+            "    Install -",
+            "    Install",
+            "  FAQ"
+        ]
+    );
+
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    click("nav-row-3", &mut cx);
+    let selected = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).selected_row_for_test(Navigation, cx))
+    };
+    assert_eq!(selected(&mut cx).as_deref(), Some("Linux"));
+    // Everything under Home is open, so Expand Below is disabled and the keys pass over it.
+    pick_from_menu("nav-row-1", 7 + deletes, &mut cx);
+    assert_eq!(
+        rows(&workspace, Navigation, &mut cx),
+        [
+            "Guide 2.0 +",
+            "  Home -",
+            "  FAQ",
+            "Guide 1.0 +",
+            "  Home +",
+            "    Install -",
+            "    Install",
+            "  FAQ"
+        ]
+    );
+    assert_eq!(selected(&mut cx).as_deref(), Some("Home"));
+
+    // FAQ, a leaf: New Page Here…, Rename Page…, Export This Level as PDF…, Show in Graph,
+    // Inspect Impact, Delete File…, then All of Navigation's Expand All at once.
+    pick_from_menu("nav-row-2", 6 + deletes, &mut cx);
+    let navigation = rows(&workspace, Navigation, &mut cx);
+    assert_eq!(
+        navigation
+            .iter()
+            .filter(|row| row.as_str() == "      Linux")
+            .count(),
+        2,
+        "{navigation:#?}"
+    );
+}
+
+/// #802: in Files, Expand Below opens a folder and the folders under it as they are listed,
+/// passing over excluded ones, and Collapse Below closes them, leaving the other folders open.
+#[gpui::test]
+fn files_expand_and_collapse_below_a_folder(cx: &mut TestAppContext) {
+    let (_directory, root, app, _workspace, files, mut cx) = files_workspace(cx);
+    let docs = root.join("docs");
+    let resources = root.join("resources");
+    cx.update(|_, cx| files.update(cx, |files, cx| files.expand_below(&root, cx)));
+    assert!(drain_until(&app, &mut cx, |cx| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let rows = files_rows(&files, cx);
+        rows.contains(&"          index.adoc".to_owned())
+            && rows.contains(&"      company-theme.yml".to_owned())
+    }));
+    let node_modules_open =
+        cx.update(|_, cx| files.read(cx).open_below(&root.join("node_modules")));
+    assert!(
+        !node_modules_open,
+        "an excluded folder, not shown, is not opened"
+    );
+
+    cx.update(|_, cx| files.update(cx, |files, cx| files.collapse_below(&docs, cx)));
+    cx.run_until_parked();
+    let (docs_open, modules_open, resources_open) = cx.update(|_, cx| {
+        let files = files.read(cx);
+        (
+            files.open_below(&docs),
+            files.open_below(&docs.join("modules")),
+            files.open_below(&resources),
+        )
+    });
+    assert!(
+        !docs_open && !modules_open,
+        "docs and what is under it closed"
+    );
+    assert!(resources_open, "the other folders stay open");
+    let rows = files_rows(&files, &mut cx);
+    assert!(rows.contains(&"  docs".to_owned()), "{rows:#?}");
+    assert!(rows.contains(&"      company-theme.yml".to_owned()));
+}
+
+/// Expand Below in Files stops at its limit, and says so.
+#[gpui::test]
+fn files_expand_below_stops_at_its_limit(cx: &mut TestAppContext) {
+    let (_directory, root, app, _workspace, files, mut cx) = files_workspace(cx);
+    let many = root.join("many");
+    for number in 0..=crate::files_view::EXPAND_BELOW_LIMIT {
+        std::fs::create_dir_all(many.join(format!("f{number:03}"))).unwrap();
+    }
+    let notices = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| gpui_component::WindowExt::notifications(window, cx).len())
+    };
+    let before = notices(&mut cx);
+    cx.update(|_, cx| files.update(cx, |files, cx| files.expand_below(&many, cx)));
+    assert!(drain_until(&app, &mut cx, |cx| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        notices(cx) > before
+    }));
+    let open = cx.update(|_, cx| {
+        let files = files.read(cx);
+        (0..=crate::files_view::EXPAND_BELOW_LIMIT)
+            .filter(|number| files.open_below(&many.join(format!("f{number:03}"))))
+            .count()
+    });
+    assert_eq!(open, crate::files_view::EXPAND_BELOW_LIMIT);
 }
 
 /// A workspace window on a mixed repository, its Files panel shown and its root listed.
@@ -6965,11 +7105,12 @@ fn a_branch_closed_over_the_active_page_stays_closed(cx: &mut TestAppContext) {
     let pages = adoc_index::normalize_path(directory.path()).join("guide-2.0/modules/ROOT/pages");
     let linux = pages.join("linux.adoc");
     open_as(&workspace, &linux, Persistent, &mut cx);
-    // Collapse All (after the version's Export as Single PDF…), then the same page again:
-    // nothing reopens.
+    // Collapse All (after the version's Export as Single PDF… and Collapse Below; Linux is
+    // shown, so everything above it is open and Expand Below is disabled), then the same page
+    // again: nothing reopens.
     cx.update(|window, cx| window.draw(cx).clear(cx));
     click_selector("nav-row-0", gpui::MouseButton::Right, &mut cx);
-    cx.simulate_keystrokes("down down down enter");
+    cx.simulate_keystrokes("down down down down enter");
     cx.run_until_parked();
     assert_eq!(
         rows(&workspace, Navigation, &mut cx),
