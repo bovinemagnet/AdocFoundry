@@ -85,6 +85,17 @@ pub(crate) struct Expansion {
     save_due: Option<Instant>,
 }
 
+/// The branch of `tree` with `key`, at any depth.
+fn find<'a>(tree: &'a [Branch], key: &str) -> Option<&'a Branch> {
+    tree.iter().find_map(|branch| {
+        if branch.key == key {
+            Some(branch)
+        } else {
+            find(&branch.children, key)
+        }
+    })
+}
+
 /// Calls `visit` with each branch of `tree` and its level, 1 for the top, depth first.
 fn walk(tree: &[Branch], level: usize, visit: &mut impl FnMut(&Branch, usize)) {
     for branch in tree {
@@ -168,6 +179,60 @@ impl Engine {
         });
         state.tree = tree;
         self.bulk_changed(panel);
+    }
+
+    /// Opens branch `key` of `panel` and every branch under it, hidden ones too, leaving the
+    /// rest of the panel as it was (#802). False when `key` is not a branch of the tree or
+    /// everything was open already.
+    pub fn expand_below(&mut self, panel: SidebarPanel, key: &str) -> bool {
+        self.choose_below(panel, key, true)
+    }
+
+    /// Closes branch `key` of `panel` and every branch under it, so that opening it again shows
+    /// its children closed, leaving its ancestors and siblings as they were (#802). False when
+    /// `key` is not a branch of the tree or everything was closed already.
+    pub fn collapse_below(&mut self, panel: SidebarPanel, key: &str) -> bool {
+        self.choose_below(panel, key, false)
+    }
+
+    /// Whether Expand Below on `key` would open anything.
+    #[must_use]
+    pub fn can_expand_below(&self, panel: SidebarPanel, key: &str) -> bool {
+        self.below_differs(panel, key, true)
+    }
+
+    /// Whether Collapse Below on `key` would close anything.
+    #[must_use]
+    pub fn can_collapse_below(&self, panel: SidebarPanel, key: &str) -> bool {
+        self.below_differs(panel, key, false)
+    }
+
+    fn below_differs(&self, panel: SidebarPanel, key: &str, expanded: bool) -> bool {
+        let state = &self.expansion.panels[panel.index()];
+        let Some(top) = find(&state.tree, key) else {
+            return false;
+        };
+        let mut differs = false;
+        walk(std::slice::from_ref(top), 1, &mut |branch, _| {
+            differs |= state.live.get(&branch.key).copied().unwrap_or(false) != expanded;
+        });
+        differs
+    }
+
+    fn choose_below(&mut self, panel: SidebarPanel, key: &str, expanded: bool) -> bool {
+        if !self.below_differs(panel, key, expanded) {
+            return false;
+        }
+        let state = &mut self.expansion.panels[panel.index()];
+        let tree = std::mem::take(&mut state.tree);
+        if let Some(top) = find(&tree, key) {
+            walk(std::slice::from_ref(top), 1, &mut |branch, _| {
+                state.choose(&branch.key, expanded);
+            });
+        }
+        state.tree = tree;
+        self.bulk_changed(panel);
+        true
     }
 
     /// The open branches of `panel`'s tree whose ancestors are all open, with their levels.
@@ -338,6 +403,16 @@ fn read_state(file: &std::path::Path) -> Option<Map<String, Value>> {
     }
 }
 
+fn branch_of(command: CommandId, args: CommandArgs) -> Result<(SidebarPanel, String), EngineError> {
+    match args {
+        CommandArgs::Branch { panel, key } => Ok((panel, key)),
+        _ => Err(EngineError::InvalidArguments {
+            command,
+            expected: "a sidebar panel and a branch key",
+        }),
+    }
+}
+
 fn panel_of(command: CommandId, args: &CommandArgs) -> Result<SidebarPanel, EngineError> {
     match args {
         CommandArgs::Panel(panel) => Ok(*panel),
@@ -352,7 +427,7 @@ pub(crate) fn register_expansion(registry: &mut CommandRegistry) {
     use CommandCategory::View;
     use CommandContext::Always;
     type Run = fn(&mut Engine, CommandArgs) -> Result<CommandOutcome, EngineError>;
-    let commands: [(crate::CommandSpec, Run); 4] = [
+    let commands: [(crate::CommandSpec, Run); 6] = [
         (
             spec(
                 ids::SIDEBAR_EXPAND_ALL,
@@ -402,6 +477,34 @@ pub(crate) fn register_expansion(registry: &mut CommandRegistry) {
             ),
             |engine, args| {
                 engine.reset_expansion(panel_of(ids::SIDEBAR_RESET_EXPANSION, &args)?);
+                Ok(CommandOutcome::Done)
+            },
+        ),
+        (
+            spec(
+                ids::SIDEBAR_EXPAND_BELOW,
+                "Expand Below in Sidebar",
+                View,
+                None,
+                Always,
+            ),
+            |engine, args| {
+                let (panel, key) = branch_of(ids::SIDEBAR_EXPAND_BELOW, args)?;
+                engine.expand_below(panel, &key);
+                Ok(CommandOutcome::Done)
+            },
+        ),
+        (
+            spec(
+                ids::SIDEBAR_COLLAPSE_BELOW,
+                "Collapse Below in Sidebar",
+                View,
+                None,
+                Always,
+            ),
+            |engine, args| {
+                let (panel, key) = branch_of(ids::SIDEBAR_COLLAPSE_BELOW, args)?;
+                engine.collapse_below(panel, &key);
                 Ok(CommandOutcome::Done)
             },
         ),

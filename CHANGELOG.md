@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Expand Below and Collapse Below (#802) in the right-click menu of a Navigation or Modules row that has rows under it: they open, or close, that branch and every branch under it, hidden ones too, and leave the rest of the panel as it was, remembered as your choices like any other. Each is disabled when it would change nothing, and a leaf has neither. In Files, a folder's menu has both too: Collapse Below closes the folder and those under it, and Expand Below opens them as they are listed, at most 500, never following a link and passing over excluded folders unless they are shown. Shift+F10 in Navigation and Modules now opens the selected row's menu, as a right-click does, and the panel's menu when no row is selected.
+
 ## 0.17.1 — 2026-12-03
 
 ### Added

@@ -2421,17 +2421,40 @@ impl WorkspaceView {
             SidebarTab::Families => SidebarPanel::Modules,
             _ => return,
         };
+        // The selected row's menu, as a right-click gives it; the panel's with none selected.
+        let selected = match panel {
+            SidebarPanel::Navigation => &self.navigation,
+            SidebarPanel::Modules => &self.families,
+        }
+        .read(cx)
+        .selected_item()
+        .map(|item| item.id.to_string());
         let app = self.app.clone();
-        let menu = gpui_component::menu::PopupMenu::build(window, cx, move |menu, _, cx| {
-            expansion_menu(menu, panel, &app, cx)
+        let workspace = cx.weak_entity();
+        // Built once this update is over: a row's menu reads the workspace.
+        window.defer(cx, move |window, cx| {
+            let menu = {
+                let workspace = workspace.clone();
+                gpui_component::menu::PopupMenu::build(window, cx, move |menu, _, cx| {
+                    match &selected {
+                        Some(id) => {
+                            file_actions::sidebar_row_menu(menu, panel, id, &workspace, &app, cx)
+                        }
+                        None => expansion_menu(menu, panel, &app, cx),
+                    }
+                })
+            };
+            let _ = workspace.update(cx, |this, cx| {
+                let closed =
+                    cx.subscribe_in(&menu, window, |this, _, _: &gpui::DismissEvent, _, cx| {
+                        this.sidebar_menu = None;
+                        cx.notify();
+                    });
+                menu.read(cx).focus_handle(cx).focus(window, cx);
+                this.sidebar_menu = Some((panel, menu, closed));
+                cx.notify();
+            });
         });
-        let closed = cx.subscribe_in(&menu, window, |this, _, _: &gpui::DismissEvent, _, cx| {
-            this.sidebar_menu = None;
-            cx.notify();
-        });
-        menu.read(cx).focus_handle(cx).focus(window, cx);
-        self.sidebar_menu = Some((panel, menu, closed));
-        cx.notify();
     }
 
     /// Shows the active document or image in the Files panel, without moving focus from it.
