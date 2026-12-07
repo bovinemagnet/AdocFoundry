@@ -13075,6 +13075,125 @@ fn a_composition_survives_a_remote_edit_before_it(cx: &mut TestAppContext) {
     assert_eq!(host_text(&setup), "// = Page\n日本");
 }
 
+/// A composition goes on through two edits by another participant, each marking it again:
+/// ending it the second time reports nothing new, and neither end reaches the engine.
+#[gpui::test]
+fn a_composition_survives_two_remote_edits_before_it(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+
+    let mut setup = guest_setup(cx);
+    setup
+        .host
+        .set_peer_role(
+            adoc_engine::protocol::PeerId(1),
+            adoc_engine::protocol::Role::Editor,
+        )
+        .unwrap();
+    pump_both(&mut setup);
+    let editor = setup.editor.clone();
+    let state = setup
+        .cx
+        .update(|_, cx| editor.read(cx).state_for_test().clone());
+    setup.cx.update(|window, cx| {
+        state.update(cx, |state, cx| {
+            state.set_selected_range(7..7, cx);
+            for stage in ["に", "にほ"] {
+                let marked = state.marked_text_range(window, cx);
+                state.replace_and_mark_text_in_range(marked, stage, None, window, cx);
+            }
+        });
+    });
+    setup.cx.run_until_parked();
+    pump_both(&mut setup);
+
+    let id = setup.host.session_document(1).unwrap();
+    for text in ["// ", "x"] {
+        setup
+            .host
+            .invoke(
+                ids::EDIT_INSERT_TEXT,
+                CommandArgs::Text {
+                    id,
+                    range: SourceRange::new(0, 0),
+                    text: text.to_owned(),
+                },
+            )
+            .unwrap();
+        pump_both(&mut setup);
+    }
+    assert_eq!(widget_text(&editor, &mut setup.cx), "x// = Page\nにほ");
+    assert_eq!(guest_text(&mut setup), "x// = Page\n");
+    let marked = setup
+        .cx
+        .update(|window, cx| state.update(cx, |state, cx| state.marked_text_range(window, cx)));
+    assert_eq!(marked, Some(11..13), "still composing, moved by both edits");
+
+    setup.cx.update(|window, cx| {
+        state.update(cx, |state, cx| {
+            let marked = state.marked_text_range(window, cx);
+            state.replace_text_in_range(marked, "日本", window, cx);
+        });
+    });
+    setup.cx.run_until_parked();
+    pump_both(&mut setup);
+    assert_eq!(widget_text(&editor, &mut setup.cx), "x// = Page\n日本");
+    assert_eq!(guest_text(&mut setup), "x// = Page\n日本");
+    assert_eq!(host_text(&setup), "x// = Page\n日本");
+}
+
+/// Another participant's change across the place of a composition ends it: the engine's text
+/// wins, and the provisional text reaches neither the engine nor the host.
+#[gpui::test]
+fn a_remote_edit_across_a_composition_ends_it(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+
+    let mut setup = guest_setup(cx);
+    setup
+        .host
+        .set_peer_role(
+            adoc_engine::protocol::PeerId(1),
+            adoc_engine::protocol::Role::Editor,
+        )
+        .unwrap();
+    pump_both(&mut setup);
+    let editor = setup.editor.clone();
+    let state = setup
+        .cx
+        .update(|_, cx| editor.read(cx).state_for_test().clone());
+    // Composing inside the word the host is about to replace.
+    setup.cx.update(|window, cx| {
+        state.update(cx, |state, cx| {
+            state.set_selected_range(4..4, cx);
+            for stage in ["に", "にほ"] {
+                let marked = state.marked_text_range(window, cx);
+                state.replace_and_mark_text_in_range(marked, stage, None, window, cx);
+            }
+        });
+    });
+    setup.cx.run_until_parked();
+    pump_both(&mut setup);
+
+    // The host replaces the whole page meanwhile.
+    let id = setup.host.session_document(1).unwrap();
+    setup
+        .host
+        .invoke(
+            ids::EDIT_REPLACE_RANGE,
+            CommandArgs::Text {
+                id,
+                range: SourceRange::new(0, 7),
+                text: "= Other\n".to_owned(),
+            },
+        )
+        .unwrap();
+    pump_both(&mut setup);
+    setup.cx.run_until_parked();
+    pump_both(&mut setup);
+    assert_eq!(widget_text(&editor, &mut setup.cx), "= Other\n");
+    assert_eq!(guest_text(&mut setup), "= Other\n");
+    assert_eq!(host_text(&setup), "= Other\n");
+}
+
 /// Comments (#762, COMMENTS 3/4): Add Comment on the selection opens a box in the Comments
 /// panel, the comment is marked in the editor and named in the status bar, and Next Comment
 /// selects it.

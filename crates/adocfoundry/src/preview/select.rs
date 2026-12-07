@@ -282,14 +282,6 @@ struct Selectable {
     select: Select,
 }
 
-impl IntoElement for Selectable {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Selectable {
     type RequestLayoutState = ();
     type PrepaintState = Hitbox;

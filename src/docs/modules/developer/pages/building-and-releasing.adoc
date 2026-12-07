@@ -61,7 +61,7 @@ A hung test now fails its job instead of holding a runner for GitHub's six-hour 
 Toolchain: each job installs the toolchain `rust-toolchain.toml` names, components included, with `rustup toolchain install` and no name.
 The release jobs add their targets with `rustup target add`.
 So the file is the one place the Rust version is set.
-It pins Rust 1.99.1, with the `minimal` profile and the `clippy` and `rustfmt` components, and `rust-version = "1.99"` in `[workspace.package]` names the same release.
+It pins Rust 1.100.1, with the `minimal` profile and the `clippy` and `rustfmt` components, and `rust-version = "1.100"` in `[workspace.package]` names the same release.
 `packaging/test_toolchain.py` checks that they agree and that every crate takes the workspace's `rust-version`.
 Move both together.
 There is no separate MSRV job, because the pinned release is the only one the workspace is built and tested with.
@@ -366,8 +366,8 @@ It installs the AppStream metadata to `/app/share/metainfo`.
 
 The manifest names `runtime-version: '26.08'` and no SDK extension.
 The 24.08 runtime reached end of life in September 2026, and the runtime's `rust-stable` SDK extension lags the pinned toolchain: 24.08's had Rust 1.89, so v0.8.0's `flatpak` job failed, and 25.08's and 26.08's had 1.98.
-Its first module, `rust`, therefore installs the Rust project's own archive of the release `rust-toolchain.toml` names, Rust 1.99.1.
-There is one archive per architecture (`https://static.rust-lang.org/dist/rust-1.99.1-<arch>-unknown-linux-gnu.tar.xz`, chosen with `only-arches`), each checked against its SHA-256.
+Its first module, `rust`, therefore installs the Rust project's own archive of the release `rust-toolchain.toml` names, Rust 1.100.1.
+There is one archive per architecture (`https://static.rust-lang.org/dist/rust-1.100.1-<arch>-unknown-linux-gnu.tar.xz`, chosen with `only-arches`), each checked against its SHA-256.
 The module runs `install.sh` to put rustc, cargo and the standard library in `/app/rust`, which `append-path` adds to the path.
 Its `cleanup: [/rust]` leaves the compiler out of the finished app.
 flatpak-builder downloads and checks every source before the offline build starts.
@@ -433,7 +433,7 @@ The release workflow runs `cargo xtask notices target/THIRD-PARTY-NOTICES.txt` a
 The generator runs `cargo metadata --format-version 1 --locked --features adoc-ls/typst,adoc-ls/git`.
 It is deliberately not `--offline`: metadata needs every package of the graph, other platforms' too, so it may download them.
 It walks normal and build dependencies, not dev dependencies, from the four release binaries on every platform, and lists each package outside the workspace.
-The vendored `evalexpr`, `comemo` and `notify` and the `tree-sitter-asciidoc` grammar crates are therefore included.
+The vendored `evalexpr` and `comemo` and the `tree-sitter-asciidoc` grammar crates are therefore included.
 
 A crate's texts are the licence files it ships: names containing `licen`, or starting `copying`, `copyright` or `notice`.
 A path dependency without one looks in its parent folder, where the grammar keeps its `LICENSE`.

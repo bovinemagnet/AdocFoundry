@@ -64,7 +64,7 @@ include::example$keystroke-flow.mmd[]
 
 The editor widget owns a display buffer for speed, and the engine rope is the truth.
 
-gpui-component 0.9 emits an `InputEditsEvent` with each change of the editor widget: every edit in the order applied (start byte, old end byte, new end byte), each with the widget's text just after it.
+gpui-component 0.12 emits an `InputEditsEvent` with each change of the editor widget: every edit in the order applied (start byte, old end byte, new end byte), each with the widget's text just after it.
 `SourceEditorView` subscribes to it and sends each edit to the engine as `edit.insert_text` or `edit.replace_range`, with the inserted text sliced from the rope after the edit, so typing no longer compares the two texts.
 `SourceEditorView` keeps the versions its own edits made (`own_versions`) and does not reconcile the engine's `DocumentChanged` for them; an edit from elsewhere still reconciles.
 The common prefix and suffix diff in `editor/sync.rs` is kept for three cases only.
@@ -76,6 +76,8 @@ It compares the widget's rope and the engine's rope (both `ropey` 2) chunk again
 
 The first two cases give the engine text before the widget's edit event for it arrives.
 The view and the providers therefore share a `Synced` cell holding that text, and the event handler skips the edits up to the one whose text after it equals it, so no edit reaches the engine twice.
+When a change from elsewhere arrives during an input method's composition, `reconcile` ends the composition, applies the change and marks the composition again.
+Since gpui-component 0.12, ending a composition reports its provisional text as committed in an edit event of its own, so `reconcile` records the widget's text at that moment (`unmarked`) and the event handler drops the event that carries it rather than sending text the engine never had.
 Typing arrives at the engine one character at a time, so undo coalescing works.
 
 In the other direction, a change that originates elsewhere (undo, replace, rename or a reload from disk) arrives as an engine event and is applied back to the widget.

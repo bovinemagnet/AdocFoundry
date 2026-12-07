@@ -188,6 +188,9 @@ pub struct SourceEditorView {
     /// `DocumentChanged` for them need not reconcile.
     own_versions: std::collections::BTreeSet<u64>,
     synced: Synced,
+    /// The widget's text, composition included, when `reconcile` ended a composition to mark
+    /// it again: ending one reports it as committed text, which the engine must not take.
+    unmarked: Option<ropey::Rope>,
     state: Entity<EditorState>,
     /// The change markers as last painted.
     marks: Rc<RefCell<Vec<changes::GutterMark>>>,
@@ -329,6 +332,16 @@ impl SourceEditorView {
             |this, _, event: &InputEditsEvent, window, cx| {
                 let _timed = crate::typing_bench::timed("edit");
                 let edits = event.edits();
+                // A composition `reconcile` ended to mark it again, reported as committed:
+                // provisional text the engine does not take. What `reconcile` did after it
+                // follows in an event of its own, which `synced` covers.
+                if this
+                    .unmarked
+                    .take()
+                    .is_some_and(|unmarked| edits.iter().any(|(_, after)| *after == unmarked))
+                {
+                    return;
+                }
                 // Edits up to the text the engine already has were sent another way.
                 let sent = this
                     .synced
@@ -440,6 +453,7 @@ impl SourceEditorView {
             scroll: None,
             own_versions: std::collections::BTreeSet::new(),
             synced,
+            unmarked: None,
             state,
             marks: Rc::default(),
             open_change: None,
@@ -1073,6 +1087,7 @@ impl SourceEditorView {
                     // lasts: end it, apply the change, and mark it again where the change moved
                     // it, so the input method goes on. A change reaching across the
                     // composition's place ends it, the engine's text winning.
+                    self.unmarked = Some(state.text().clone());
                     state.unmark_text(window, cx);
                     let around = range.end <= marked.start || range.start >= marked.start;
                     if around {
