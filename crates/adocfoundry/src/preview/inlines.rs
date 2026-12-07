@@ -571,7 +571,7 @@ impl Gap {
             window
                 .text_system()
                 .layout_line(
-                    character,
+                    &*character,
                     font_size,
                     &[TextRun {
                         len: character.len(),
@@ -705,14 +705,6 @@ pub struct FormulaText {
     images: Vec<AnyElement>,
     /// Filled in with the layout, for the text to be selected by.
     laid_out: LaidOut,
-}
-
-impl IntoElement for FormulaText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for FormulaText {

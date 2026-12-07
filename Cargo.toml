@@ -10,7 +10,7 @@ resolver = "2"
 version = "0.17.2"
 edition = "2021"
 # The toolchain rust-toolchain.toml pins: the only one the workspace is built and tested with.
-rust-version = "1.99"
+rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/bovinemagnet/AdocFoundry"
 
@@ -49,7 +49,6 @@ adoc-git = { path = "crates/adoc-git" }
 adoc-graph = { path = "crates/adoc-graph" }
 adoc-index = { path = "crates/adoc-index" }
 adoc-kindle = { path = "crates/adoc-kindle" }
-adoc-mcp = { path = "crates/adoc-mcp" }
 adoc-share = { path = "crates/adoc-share" }
 adoc-lang = { path = "crates/adoc-lang" }
 adoc-math = { path = "crates/adoc-math" }
@@ -74,8 +73,8 @@ flate2 = "=1.1.10"
 # Pure-Rust Git, without network transports; see crates/adoc-git.
 globset = "=0.4.21"
 gix = { version = "=0.90.0", default-features = false, features = ["sha1", "status", "revision", "blame"] }
-gpui = { package = "gpui-pre", version = "=0.3.11" }
-gpui-component = { version = "=0.9.0", features = [
+gpui = { package = "gpui-pre", version = "=0.3.15" }
+gpui-component = { version = "=0.12.0", features = [
     "tree-sitter",
     "tree-sitter-bash",
     "tree-sitter-go",
@@ -89,7 +88,7 @@ gpui-component = { version = "=0.9.0", features = [
     "tree-sitter-typescript",
     "tree-sitter-yaml",
 ] }
-gpui-kit-assets = "=0.9.0"
+gpui-kit-assets = "=0.12.0"
 # The app's image viewer: the decoders and SVG renderer GPUI already uses, at its versions.
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
 # Read-only PDFs: the finished PDF re-encrypted in memory (READONLY 4/5).
@@ -98,16 +97,16 @@ lopdf = { version = "=0.47.0", default-features = false }
 # (docs/qa/spike-kindle.md). A dev-dependency only.
 mimalloc = { version = "=0.1.52", default-features = false }
 mobi = "=0.8.0"
-resvg = { version = "=0.46.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+resvg = { version = "=0.49.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 # Rasterises PDFs for the visual regression tests; already in the tree through Typst.
 hayro = "=0.7.1"
 hayro-syntax = "=0.7.2"
-gpui-platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
 # HTML on the clipboard, which GPUI's cannot hold; macOS and Windows only.
 arboard = { version = "=3.7.0", default-features = false }
 # macOS's text system on its own, for the app's font tests: the Mac platform can be made only on
 # the main thread, which tests do not run on.
-gpui-apple = { package = "gpui-pre-apple", version = "=0.3.11", features = ["font-kit"] }
+gpui-apple = { package = "gpui-pre-apple", version = "=0.3.15", features = ["font-kit"] }
 # Built from the grammar submodule by the grammar's own binding crates.
 tree-sitter-asciidoc = { path = "grammars/tree-sitter-asciidoc/tree-sitter-asciidoc" }
 tree-sitter-asciidoc-inline = { path = "grammars/tree-sitter-asciidoc/tree-sitter-asciidoc_inline" }
@@ -121,7 +120,7 @@ merman = { version = "=0.9.3", default-features = false, features = ["all-diagra
 # `proposed` is enabled by gpui-component through feature unification; enable it everywhere
 # so adoc-ls compiles the same way alone and in the workspace.
 lsp-types = { version = "=0.97.0", features = ["proposed"] }
-notify = "=8.2.1"
+notify = "=9.0.0"
 regex = "=1.13.1"
 ropey = "=2.0.0-beta.1"
 rustix = { version = "=1.1.6", default-features = false, features = ["std", "process"] }
@@ -207,7 +206,4 @@ url = "=2.5.9"
 evalexpr = { path = "vendor/evalexpr" }
 # comemo keeps the memory of the caches it evicts, gigabytes after a book; see vendor/README.md.
 comemo = { path = "vendor/comemo" }
-# notify 8.2.1's Windows watcher could rearm a read on a closed, reused handle and deadlock
-# (#391); upstream's fix is backported. See vendor/README.md.
-notify = { path = "vendor/notify" }
 

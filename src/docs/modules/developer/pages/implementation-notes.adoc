@@ -23,7 +23,7 @@ This section summarises section 20 of `docs/prd/PRD-AdocFoundry_Phase_1_Implemen
 |GPUI crates
 |`gpui-pre` and `gpui-component`
 |Also `gpui-pre-platform` and `gpui-kit-assets`
-|gpui-pre 0.3.9 moved the platform code into its own crate, and gpui-component (0.9 since #210) depends on `gpui-pre` under the name `gpui`. Both extra crates are confined to `adocfoundry` by `cargo xtask layers`.
+|gpui-pre 0.3.9 moved the platform code into its own crate, and gpui-component (0.12, the first release on notify 9; 0.9 from #210) depends on `gpui-pre` under the name `gpui`. Both extra crates are confined to `adocfoundry` by `cargo xtask layers`.
 
 |LSP types
 |`lsp-types` only in `adoc-ls`

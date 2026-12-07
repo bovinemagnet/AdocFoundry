@@ -911,7 +911,7 @@ impl Render for FilesView {
                   entry: &gpui_component::tree::TreeEntry,
                   menu: PopupMenu,
                   _: &mut Window,
-                  cx: &mut Context<TreeState>| {
+                  cx: &mut Context<PopupMenu>| {
                 let row = rows.get(&entry.item().id).cloned().map(|row| {
                     let mut actions = RowActions::of(&row, &app.read(cx).engine);
                     actions.open_below = files

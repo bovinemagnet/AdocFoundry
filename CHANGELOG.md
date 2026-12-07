@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- The file watcher is notify 9.0.0, the first stable release with upstream's fix for the Windows deadlock on stopping a watch (#391), so the backported copy in `vendor/notify` is gone. The interface is gpui-component 0.12.0 on GPUI 0.3.15, which takes notify 9 too, and the SVG renderer is resvg 0.49.0, one version where there were three. Rust is pinned to 1.100.1, which GPUI 0.3.15 needs, with `rust-version = "1.100"` to match, and the Flatpak builds with it.
+
 ## 0.17.2 — 2026-12-03
 
 ### Added

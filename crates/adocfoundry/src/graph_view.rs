@@ -2403,7 +2403,7 @@ fn paint(drawing: &Drawing, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             centre.y + px(point.y * drawing.zoom + drawing.pan.1),
         )
     };
-    window.paint_layer(bounds, |window| {
+    window.paint_layer(|window| {
         let font = window.text_style().font();
         // 11 px at the default rem size, so labels follow `[appearance] font_scale`.
         let font_size = window.rem_size() * (11. / 16.);
