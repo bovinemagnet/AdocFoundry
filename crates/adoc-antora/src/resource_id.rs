@@ -149,6 +149,12 @@ pub fn parse_resource_id(input: &str) -> Result<AntoraResourceId, ResourceIdPars
     // still applies.
     let path = path.strip_prefix('/').unwrap_or(path);
     validate_path(path)?;
+    // Antora's pattern allows a path no `@` but as its first character. Alone there, as in
+    // `:@index.adoc`, it is refused as `@index.adoc` is: written out, the two are one id.
+    let at_first = path.starts_with('@') && scope.is_empty() && family.is_none();
+    if at_first || path.chars().skip(1).any(|character| character == '@') {
+        return Err(ResourceIdParseError::InvalidVersionCoordinate);
+    }
     let scope = parse_scope(scope)?;
     Ok(AntoraResourceId {
         version,
@@ -293,6 +299,31 @@ mod tests {
                 Err(ResourceIdParseError::InvalidVersionCoordinate),
                 "{id}"
             );
+        }
+    }
+
+    #[test]
+    fn an_at_sign_in_a_path_is_first_or_an_error() {
+        // Found by the `antora_resource_id` fuzz target: `:logo@2x.adoc` used to be read as the
+        // path `logo@2x.adoc`, which written out again reads as the version `logo`.
+        for id in [
+            ":@",
+            ":@index.adoc",
+            ":logo@2x.adoc",
+            "ROOT:logo@2x.adoc",
+            "image$logo@2x.png",
+            "demo:ROOT:image$logo@2x.png",
+            "ROOT:@logo@2x.adoc",
+        ] {
+            assert_eq!(
+                parse_resource_id(id),
+                Err(ResourceIdParseError::InvalidVersionCoordinate),
+                "{id}"
+            );
+        }
+        for id in ["ROOT:@index.adoc", "demo:ROOT:@index.adoc", "image$@2x.png"] {
+            let path = &id[id.find('@').unwrap()..];
+            assert_eq!(parse_resource_id(id).unwrap().path, path, "{id}");
         }
     }
 }

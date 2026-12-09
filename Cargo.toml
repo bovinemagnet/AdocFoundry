@@ -177,6 +177,8 @@ tree-sitter-xml = "=0.7.0"
 # PDF export: Typst as a library, without its bundled fonts or packages; see crates/adoc-pdf.
 asciimath-parser = "=0.5.0"
 mitex = "=0.2.4"
+mitex-parser = "=0.2.4"
+mitex-spec-gen = "=0.2.4"
 typst = "=0.15.1"
 typst-library = "=0.15.1"
 typst-syntax = "=0.15.1"

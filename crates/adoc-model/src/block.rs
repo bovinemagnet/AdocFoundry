@@ -155,6 +155,26 @@ pub(crate) fn new_block_body(
     })
 }
 
+/// What makes a paragraph an admonition.
+enum AdmonitionLabel {
+    /// `NOTE: ` before the text.
+    Prefix(SourceRange),
+    /// The `NOTE` of an attribute list above it, and what goes with it: the whole line when the
+    /// list holds nothing else.
+    Style {
+        name: SourceRange,
+        removed: SourceRange,
+    },
+}
+
+impl AdmonitionLabel {
+    fn removed(&self) -> SourceEdit {
+        match self {
+            Self::Prefix(range) | Self::Style { removed: range, .. } => SourceEdit::delete(*range),
+        }
+    }
+}
+
 fn admonition_label(kind: AdmonitionKind) -> &'static str {
     match kind {
         AdmonitionKind::Note => "NOTE",
@@ -702,13 +722,8 @@ impl Model {
                         }
                     )
                 }) {
-                    return self.moved(
-                        vec![SourceEdit::delete(SourceRange::new(
-                            admonition.range.start,
-                            block.range.start,
-                        ))],
-                        at,
-                    );
+                    let label = self.admonition_label_of(admonition, block)?;
+                    return self.moved(vec![label.removed()], at);
                 }
                 let index = *path.last().unwrap_or(&0);
                 let siblings = match parent {
@@ -737,6 +752,47 @@ impl Model {
             }
             _ => Err(unsupported("this block does not join the one before")),
         }
+    }
+
+    /// What makes the paragraph `block` the undelimited `admonition`. The id, title and roles
+    /// above the text are the block's own, so only this goes when it stops being one.
+    fn admonition_label_of(
+        &self,
+        admonition: &Node,
+        block: &TextBlock,
+    ) -> Result<AdmonitionLabel, StepError> {
+        let NodeKind::Admonition { kind, .. } = admonition.kind else {
+            return Err(StepError::NotEditable);
+        };
+        let name = admonition_label(kind);
+        let line = self.line_start(block.range.start);
+        if line < block.range.start {
+            return Ok(AdmonitionLabel::Prefix(SourceRange::new(
+                line.max(admonition.range.start),
+                block.range.start,
+            )));
+        }
+        // `[NOTE]`, or `[NOTE#id.role,key=value]`, on a line above the text.
+        let mut start = admonition.range.start;
+        for written in self.source[start..line].split_inclusive('\n') {
+            let after = written
+                .strip_prefix('[')
+                .and_then(|list| list.strip_prefix(name));
+            if let Some(after) = after.filter(|after| after.starts_with(['#', '.', '%', ',', ']']))
+            {
+                let name = SourceRange::new(start + 1, start + 1 + name.len());
+                let removed = if after.trim_end() == "]" {
+                    SourceRange::new(start, start + written.len())
+                } else {
+                    name
+                };
+                return Ok(AdmonitionLabel::Style { name, removed });
+            }
+            start += written.len();
+        }
+        Err(unsupported(
+            "the admonition's label is not on a line of its own",
+        ))
     }
 
     /// The list item at `path` made a paragraph, with blank lines either side.
@@ -791,32 +847,48 @@ impl Model {
                 let in_section = parent
                     .is_none_or(|parent| matches!(parent.kind, NodeKind::Section { .. }))
                     || admonition.is_some();
-                // An admonition paragraph's prefix belongs to the paragraph's type.
-                let prefix_start =
-                    admonition.map_or(block.range.start, |parent| parent.range.start);
-                let whole = SourceRange::new(prefix_start, block.range.end);
-                let edit = match kind {
-                    BlockType::Paragraph => {
-                        SourceEdit::delete(SourceRange::new(prefix_start, block.range.start))
-                    }
+                // An admonition paragraph's label belongs to the paragraph's type.
+                let label = admonition
+                    .map(|admonition| self.admonition_label_of(admonition, block))
+                    .transpose()?;
+                // The text made `block`, a label before it on its line replaced with it.
+                let replaced = |replacement: String| match &label {
+                    Some(AdmonitionLabel::Prefix(prefix)) => vec![SourceEdit::new(
+                        SourceRange::new(prefix.start, block.range.end),
+                        replacement,
+                    )],
+                    Some(label) => vec![label.removed(), SourceEdit::new(block.range, replacement)],
+                    None => vec![SourceEdit::new(block.range, replacement)],
+                };
+                let edits = match kind {
+                    BlockType::Paragraph => vec![label.as_ref().map_or_else(
+                        || SourceEdit::insert(block.range.start, ""),
+                        AdmonitionLabel::removed,
+                    )],
                     BlockType::Heading(level) => {
                         if !in_section || !(1..=5).contains(&level) {
                             return Err(unsupported("a heading goes in a section"));
                         }
                         let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
                         let marker = "=".repeat(usize::from(level) + 1);
-                        SourceEdit::new(whole, format!("{marker} {line}"))
+                        replaced(format!("{marker} {line}"))
                     }
-                    BlockType::Admonition(kind) => SourceEdit::new(
-                        SourceRange::new(prefix_start, block.range.start),
-                        format!("{}: ", admonition_label(kind)),
-                    ),
-                    BlockType::Code => {
-                        SourceEdit::new(whole, format!("----\n{}\n----", block.display))
+                    BlockType::Admonition(kind) => {
+                        let name = admonition_label(kind);
+                        vec![match label {
+                            Some(AdmonitionLabel::Style { name: old, .. }) => {
+                                SourceEdit::new(old, name)
+                            }
+                            Some(AdmonitionLabel::Prefix(prefix)) => {
+                                SourceEdit::new(prefix, format!("{name}: "))
+                            }
+                            None => SourceEdit::insert(block.range.start, format!("{name}: ")),
+                        }]
                     }
-                    BlockType::Quote => SourceEdit::new(whole, format!("____\n{text}\n____")),
+                    BlockType::Code => replaced(format!("----\n{}\n----", block.display)),
+                    BlockType::Quote => replaced(format!("____\n{text}\n____")),
                 };
-                self.moved(vec![edit], at)
+                self.moved(edits, at)
             }
             (NodeKind::Section { .. } | NodeKind::Heading { .. }, BlockType::Paragraph) => {
                 let line = self.line_start(block.range.start);
