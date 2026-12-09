@@ -6,7 +6,15 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ### Changed
 
-- The file watcher is notify 9.0.0, the first stable release with upstream's fix for the Windows deadlock on stopping a watch (#391), so the backported copy in `vendor/notify` is gone. The interface is gpui-component 0.12.0 on GPUI 0.3.15, which takes notify 9 too, and the SVG renderer is resvg 0.49.0, one version where there were three. Rust is pinned to 1.100.1, which GPUI 0.3.15 needs, with `rust-version = "1.100"` to match, and the Flatpak builds with it.
+- The file watcher is notify 9.0.0, the first stable release with upstream's fix for the Windows deadlock on stopping a watch (#391), so that backport is gone. The interface is gpui-component 0.12.0 on GPUI 0.3.15, which takes notify 9 too, and the SVG renderer is resvg 0.49.0, one version where there were three. Rust is pinned to 1.100.1, which GPUI 0.3.15 needs, with `rust-version = "1.100"` to match, and the Flatpak builds with it.
+
+### Fixed
+
+- On macOS, notify 9.0.0 reported changes made just after a workspace was opened a few hundred milliseconds late, and the engine took them for changes after the workspace had settled. `vendor/notify` is notify 9.0.0 with upstream's fix (notify-rs/notify#1120) until a release carries it.
+
+### Security
+
+- serde_json is 1.0.157, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659, and serde is 1.0.230, since 1.0.229 was yanked.
 
 ## 0.17.2 — 2026-12-03
 

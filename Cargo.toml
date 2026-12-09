@@ -206,4 +206,7 @@ url = "=2.5.9"
 evalexpr = { path = "vendor/evalexpr" }
 # comemo keeps the memory of the caches it evicts, gigabytes after a book; see vendor/README.md.
 comemo = { path = "vendor/comemo" }
+# notify 9.0.0's macOS watcher reports changes late, and ones made before it started, after its
+# first watch; upstream's fix is backported. See vendor/README.md.
+notify = { path = "vendor/notify" }
 
