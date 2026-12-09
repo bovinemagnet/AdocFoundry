@@ -477,7 +477,7 @@ impl<'a> Builder<'a> {
             BlockKind::List { kind, items } => self.list(*kind, items, &trail, range),
             BlockKind::DescriptionList { items } => self.description_list(items, &trail, range),
             BlockKind::Admonition { kind, blocks } => {
-                let delimited = self.delimiters(range).is_some();
+                let delimited = self.opening_delimiter(range).is_some();
                 let mut admonition = node(
                     NodeKind::Admonition {
                         kind: *kind,
@@ -627,18 +627,24 @@ impl<'a> Builder<'a> {
         paragraph
     }
 
-    /// The content of a delimited block in `range` and its delimiter, when it has one.
+    /// The line that opens a delimited block in `range`, closed or not, and its delimiter.
+    fn opening_delimiter(&self, range: SourceRange) -> Option<(Line, &'a str)> {
+        let open = self
+            .lines(range)
+            .into_iter()
+            .find(|line| !is_metadata(self.line_text(*line)))?;
+        Some((open, delimiter_of(self.line_text(open))?))
+    }
+
+    /// The content of a delimited block in `range` and its delimiter, when it has both.
     fn delimiters(&self, range: SourceRange) -> Option<(SourceRange, &'a str)> {
-        let lines = self.lines(range);
-        let open_index = lines
-            .iter()
-            .position(|line| !is_metadata(self.line_text(*line)))?;
-        let open = lines[open_index];
-        let delimiter = delimiter_of(self.line_text(open))?;
-        let close = lines[open_index + 1..]
-            .iter()
+        let (open, delimiter) = self.opening_delimiter(range)?;
+        let close = self
+            .lines(range)
+            .into_iter()
             .rev()
-            .find(|line| self.line_text(**line).trim_end() == delimiter)?;
+            .take_while(|line| line.start > open.start)
+            .find(|line| self.line_text(*line).trim_end() == delimiter)?;
         let start = (open.end + 1).min(close.start);
         let end = close.start.saturating_sub(1).max(start);
         Some((SourceRange::new(start, end), delimiter))

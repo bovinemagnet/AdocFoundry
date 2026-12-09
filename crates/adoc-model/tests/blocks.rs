@@ -944,3 +944,22 @@ fn blocks_after_escaped_directives_are_edited_where_they_are() {
     let (after, _) = apply(&text, Step::SetBlockType { at, kind });
     assert_eq!(after, text.replace("Mind", "== Mind"));
 }
+
+#[test]
+fn backspace_in_an_unclosed_admonition_keeps_its_label() {
+    // Found by the `model_roundtrip` fuzz target: until its closing line is typed, the block
+    // runs to the end of the page, and Backspace in any paragraph there took the label away.
+    let text = "[CAUTION]\n====\nMind it.\n\nNext.\n\nLast.\n";
+    let model = build(text);
+    let join = |needle| {
+        model.apply(&Step::JoinBackward {
+            at: offset(text, needle),
+        })
+    };
+    assert!(join("Mind").is_err(), "nothing to join inside the block");
+    let edits = join("Last").unwrap().edits;
+    assert_eq!(
+        apply_edits(text, &edits),
+        "[CAUTION]\n====\nMind it.\n\nNext.\nLast.\n"
+    );
+}

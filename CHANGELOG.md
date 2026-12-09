@@ -12,6 +12,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 - On macOS, notify 9.0.0 reported changes made just after a workspace was opened a few hundred milliseconds late, and the engine took them for changes after the workspace had settled. `vendor/notify` is notify 9.0.0 with upstream's fix (notify-rs/notify#1120) until a release carries it.
 - In the visual editor, pressing Backspace at the start of an admonition's text, or changing its block type, also deleted the anchor, title and attributes written above it. Only the label goes now: `NOTE: `, the `[NOTE]` line, or the `NOTE` of `[NOTE#id.role]`. Making it another kind of admonition changes the label where it is written.
+- In the visual editor, while an admonition block's closing `====` was still to be typed, Backspace at the start of any paragraph in it deleted the `[NOTE]` line above the block.
 - After escaped directives (`\include::`, `\ifdef::` and the like, as in pages about AsciiDoc), everything below was placed a byte early for each one. In the visual editor, after two or three of them, the blocks below showed the wrong text and could not be edited.
 - An include that is not read, because its target is a URI or its file is missing, was given a place in the page that ran past the directive, sometimes over the blocks after it or past the end of the page.
 - A LaTeX formula with a `\label` whose argument has no closing brace, or a `tabular` with no column argument, made the converter panic. It is now refused with a message, as other unfinished maths is.
