@@ -559,8 +559,8 @@ This section summarises section 12 of `docs/prd/PRD-AdocFoundry_Phase_5_Implemen
 |Book memory (#34)
 |measure the template's share, then reduce ours
 |the emitter marks blocks its text shows fit on a page (`fits: true`, at most 20 estimated lines) so `keep()` measures only the rest.
-Running titles look up one memoised list of headings with a binary search instead of filtering every heading on every page
-|The 1,833-page corpus book: peak 17.1 GB to 9.3 GB, 55 s to 12.6 s. The 617-page one: 8.5 GB to 5.9 GB. `book_memory_probe` exports a synthetic 300-page component. No line or page changed.
+Running titles query a selector of the bookmarked headings of the wanted levels and binary-search the result, asking for the page of only the headings the search visits (about 12 per page)
+|First round: the 1,833-page corpus book: peak 17.1 GB to 9.3 GB, 55 s to 12.6 s. The 617-page one: 8.5 GB to 5.9 GB. `book_memory_probe` exports a synthetic 300-page component. No line or page changed. Follow-up: the first round's running titles asked for the page of every heading, a tracked call that Typst copies into the cache entry of every function calling it, so each header and footer in every layout pass kept a record per heading (pages times headings). In `book_memory_probe` (300 source pages, a 1,284-page PDF, about 3,300 headings) the peak went from 11.8 GB to 2.0 GB and the time from 24 s to 2.3 s; the 1,833-page book was not measured again. No byte changed across nine exports (the reference article, the PDF and DOCX reference books, each with the default and the acme or brand theme, and the probe's book). Test: `running_titles_name_the_heading_each_page_is_in`.
 
 |PDF preview (#188)
 |evict with a small age in the preview, a process-wide cache of custom fonts, a kept theme, line gaps from the loaded fonts, and a sorted source map with a binary search

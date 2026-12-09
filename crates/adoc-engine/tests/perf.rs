@@ -238,8 +238,9 @@ fn settle_in_split_mode() {
 /// A book's export, for its time and peak memory: 300 pages of sections, admonitions, code and
 /// tables in one component's navigation. Run it under `/usr/bin/time -l` (macOS) or
 /// `/usr/bin/time -v` (Linux) to read the peak; a 1,833-page documentation book peaked at
-/// 9.3 GB and took 13 s once blocks known to fit stopped being measured and running titles
-/// stopped filtering every heading on every page.
+/// 9.3 GB and took 13 s once blocks known to fit stopped being measured. This book, 1,284 PDF
+/// pages, then peaked at 11.8 GB in 24 s, until running titles stopped asking every heading's
+/// page on every page: 2.0 GB in 2.3 s (#34).
 #[test]
 #[ignore = "memory probe"]
 fn book_memory_probe() {

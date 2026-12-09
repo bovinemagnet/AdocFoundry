@@ -772,29 +772,33 @@
   )
 }
 
-// The headings a running title can name at `levels`, each with the page it starts on, in
-// document order. It does not depend on the page asking, so Typst works it out once for every
-// page instead of filtering the document's headings again on each.
-#let running-headings(levels) = (
-  query(heading)
-    .filter(h => h.level >= levels.at(0) and h.level <= levels.at(1) and h.bookmarked == true)
-    .map(h => (h.location().page(), h.body))
-)
+// The headings a running title can name at `levels`, in document order: a selector, so that
+// Typst finds them once for every page.
+#let running-headings(levels) = {
+  let found = heading.where(level: levels.at(0), bookmarked: true)
+  for level in range(levels.at(0) + 1, levels.at(1) + 1) {
+    found = found.or(heading.where(level: level, bookmarked: true))
+  }
+  found
+}
 
 // The heading that a running title names on the page being drawn: the first that starts on
 // it, else the last before it, as asciidoctor-pdf indexes sections by the page they start on.
+// A binary search that asks for the page of only the headings it visits: what a page's
+// background asked is kept with it while the document is laid out, and asking every heading's
+// page on every page grew with pages times headings (#34).
 #let running-title(levels) = {
   if levels == none { return [] }
   let page-number = here().page()
-  let found = running-headings(levels)
+  let found = query(running-headings(levels))
   // The first heading starting on this page or after it.
   let (low, high) = (0, found.len())
   while low < high {
     let middle = calc.div-euclid(low + high, 2)
-    if found.at(middle).at(0) < page-number { low = middle + 1 } else { high = middle }
+    if found.at(middle).location().page() < page-number { low = middle + 1 } else { high = middle }
   }
-  if low < found.len() and found.at(low).at(0) == page-number { return found.at(low).at(1) }
-  if low > 0 { found.at(low - 1).at(1) } else { [] }
+  if low < found.len() and found.at(low).location().page() == page-number { return found.at(low).body }
+  if low > 0 { found.at(low - 1).body } else { [] }
 }
 
 // The header or footer of the page being drawn, from the theme's `<periphery>_*` keys and the
