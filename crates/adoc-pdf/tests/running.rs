@@ -831,3 +831,59 @@ fn only_a_v_before_a_digit_is_taken_from_the_version() {
         );
     }
 }
+
+#[test]
+fn running_titles_name_the_heading_each_page_is_in() {
+    // A page names the first heading that starts on it, else the last one before it, as
+    // asciidoctor-pdf does; parts, chapters and sections each at their own level (#34).
+    let (_dir, theme) = theme_with(
+        "footer:\n  recto:\n    right:\n      content: '{part-title} ~ {chapter-title} ~ {section-title}'\n  verso:\n    left:\n      content: '{part-title} ~ {chapter-title} ~ {section-title}'\n",
+    );
+    let filler = "Filler text that runs on long enough to fill the page with lines. ".repeat(60);
+    let page = |key: &str, text: String| {
+        adoc_pdf::BookItem::Page(adoc_pdf::PageView {
+            key: key.to_owned(),
+            view: common::view_of_text(Path::new(&format!("/doc/{key}.adoc")), &text),
+            depth: 1,
+        })
+    };
+    let book = adoc_pdf::Document::Book(adoc_pdf::Book {
+        title: "The Handbook".to_owned(),
+        attributes: [("doctype".to_owned(), "book".to_owned())].into(),
+        items: vec![
+            adoc_pdf::BookItem::Part("Alpha Part".to_owned()),
+            page(
+                "one",
+                format!("= Chapter One\n\n== Short\n\nShortmarker.\n\n== Long\n\n{filler}\n"),
+            ),
+            adoc_pdf::BookItem::Part("Beta Part".to_owned()),
+            page(
+                "two",
+                "= Chapter Two\n\n== Later\n\nLatermarker.\n".to_owned(),
+            ),
+        ],
+        ..adoc_pdf::Book::default()
+    });
+    let typst = to_typst(&book, &theme, &PdfOptions::default());
+    let pages = typeset_pages(&typst, &theme, &PdfOptions::default()).unwrap();
+    let footer_of = |marker: &str| {
+        let at = pages
+            .iter()
+            .position(|page| page.text().contains(marker))
+            .unwrap_or_else(|| panic!("no page holds {marker}"));
+        (at, printed(footer(&pages[at])))
+    };
+    // Both sections start on the chapter's first page: the first of them is named.
+    let (short, shown) = footer_of("Shortmarker.");
+    assert_eq!(shown, "Alpha Part ~ Chapter One ~ Short");
+    // The next page starts no heading: the last before it is named.
+    assert!(pages[short + 1].text().contains("Filler"));
+    assert_eq!(
+        printed(footer(&pages[short + 1])),
+        "Alpha Part ~ Chapter One ~ Long"
+    );
+    assert_eq!(
+        footer_of("Latermarker.").1,
+        "Beta Part ~ Chapter Two ~ Later"
+    );
+}

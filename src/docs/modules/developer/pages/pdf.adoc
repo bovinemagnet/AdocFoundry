@@ -214,8 +214,17 @@ So a listing on small paper or in a large code font is measured, and breaks acro
 On A4 and Letter with the default theme the budget is 20.
 Those become plain unbreakable blocks without measuring.
 Images, diagrams, tables and maths are always measured.
-Running titles look up one list of headings with their pages, which Typst works out once, by binary search, instead of filtering every heading on every page.
-Together these took a 1,833-page book from a 17.1 GB peak and 55 s to 9.3 GB and 12.6 s.
+Together with a memoised list of headings for the running titles, these took a 1,833-page book from a 17.1 GB peak and 55 s to 9.3 GB and 12.6 s.
+That list was itself the cause of a second round of growth.
+The template's `running-headings` asked for the page of every heading (`h.location().page()` for each), and each of those is a tracked introspection call.
+Typst copies the tracked calls of a memoised function into the cache entry of every function that calls it, so each page's header and footer, in every layout pass, kept one record per heading of the book, and memory grew with pages times headings.
+Now `running-headings(levels)` is a selector (the heading levels wanted, bookmarked headings only), and `running-title` queries it and binary-searches the result, asking for the page of only the headings the search visits: about log2 of their number, around 12 per page.
+For a 300-page source exported as a 1,284-page PDF with about 3,300 headings, the peak fell from 11.8 GB to 2.0 GB and the time from 24 s to 2.3 s.
+The 1,833-page book was not measured again.
+No byte changed: nine exports (the reference article, the PDF and DOCX reference books, each with the default theme and the acme or brand theme, and the probe's book) gave identical PDFs before and after.
+`running_titles_name_the_heading_each_page_is_in` in `crates/adoc-pdf/tests/running.rs` holds the titles.
+What is left is Typst's own layout, about 1.6 MB a page.
+The table of contents still makes Typst lay the document out three times instead of two, since the contents are empty in the first pass, but the extra pass now costs about 0.1 to 0.4 GB, so it was left alone.
 `cargo test --release -p adoc-engine --test perf book_memory_probe -- --ignored --nocapture`, run under `/usr/bin/time`, measures a synthetic 300-page book.
 
 
