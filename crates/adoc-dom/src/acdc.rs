@@ -9,7 +9,7 @@ use std::{
 };
 
 use acdc_parser as acdc;
-use adoc_core::SourceRange;
+use adoc_core::{LineIndex, SourceRange};
 
 use crate::{model::*, DocumentParser, IncludeResolver, ParseInput};
 
@@ -77,13 +77,68 @@ pub(crate) fn unsupported_page(page: &Path, text: &str) -> Block {
     }
 }
 
-/// Requested include path → the file the resolver actually read, its text and where the bytes
-/// acdc does not read were, so spans name real files and end on character boundaries in them.
+/// Requested include path → the file the resolver actually read, so spans name real files and end
+/// on character boundaries in them.
 type ResolvedIncludes = Arc<Mutex<HashMap<PathBuf, Resolved>>>;
 
-/// An included file as read: its real path, its text and where the bytes acdc does not read
-/// were.
-type Resolved = (PathBuf, Arc<str>, Arc<[usize]>);
+/// An included file as read: its real path, its text, and that text as acdc reads it.
+type Resolved = (PathBuf, Arc<str>, Arc<AsRead>);
+
+/// A file's text as acdc reads it, to find what acdc's positions are in the file.
+///
+/// The line and column of a position are the file's. Its byte offset is not always: acdc counts
+/// it in what it makes of the file, where an escaped directive has lost its backslash, an include
+/// that is not read is a longer link or message, and `indent=` has moved every line.
+struct AsRead {
+    text: String,
+    lines: LineIndex,
+    /// For [`original_offset`].
+    removed: Vec<usize>,
+}
+
+impl AsRead {
+    fn new(text: &str) -> Self {
+        let (text, removed) = as_acdc_reads(text);
+        Self {
+            lines: LineIndex::new(&text),
+            text,
+            removed,
+        }
+    }
+
+    /// Where the 1-based `line` starts, and its text.
+    fn line(&self, line: u32) -> Option<(usize, &str)> {
+        let line = usize::try_from(line).ok()?.checked_sub(1)?;
+        let start = self.lines.line_start(line)?;
+        Some((start, self.text.get(start..)?.split('\n').next()?))
+    }
+
+    /// The offset here of the character at `position`: the line's last when acdc put something
+    /// longer in the line's place.
+    fn offset(&self, position: &acdc::Position) -> Option<usize> {
+        let (start, line) = self.line(position.line)?;
+        let column = usize::try_from(position.column).ok()?.checked_sub(1)?;
+        let in_line = line
+            .char_indices()
+            .map(|(index, _)| index)
+            .chain([line.len()])
+            .nth(column)
+            .or_else(|| line.char_indices().next_back().map(|(index, _)| index))
+            .unwrap_or(0);
+        Some(start + in_line)
+    }
+
+    /// The include directive on `line`, when acdc may have put `link:<target>[role=include]` in
+    /// its place, as it does for a target that is a URI, written out or through attributes, and
+    /// that is not read. The link can be shorter than the directive, which is what is covered.
+    fn linked_include(&self, line: u32) -> Option<SourceRange> {
+        let (start, directive) = self.line(line)?;
+        let (target, _) = directive.strip_prefix("include::")?.split_once('[')?;
+        let resource = target.contains('$') && !target.contains('{');
+        (directive.ends_with(']') && target.contains([':', '{']) && !resource)
+            .then(|| SourceRange::new(start, start + directive.len()))
+    }
+}
 
 /// `text` as acdc reads it: each `\r\n` as `\n` and no spaces or tabs at the end of a line, and
 /// where each byte was removed: the offset of the line's end in the text without them, once per
@@ -132,8 +187,32 @@ fn original_offset(removed: &[usize], offset: usize, inclusive: bool) -> usize {
     offset + removed.partition_point(|&at| if inclusive { at <= offset } else { at < offset })
 }
 
+/// The longest run of one mark acdc is given. A run of 200 takes it under 1 MB of stack and one
+/// of 1,000 more than the 2 MB of a worker's; what it returns is nested as deep, for whatever
+/// draws or frees it.
+const MAX_MARKS: usize = 200;
+
+/// Why `text` cannot be parsed: a run of more than [`MAX_MARKS`] of a mark acdc nests in itself,
+/// two at a time. It recurses into each, and a stack overflow ends the process.
+fn too_many_marks(text: &str) -> Option<String> {
+    text.lines().zip(1..).find_map(|(line, number)| {
+        let run = line
+            .as_bytes()
+            .chunk_by(|a, b| a == b)
+            .find(|run| run.len() > MAX_MARKS && matches!(run[0], b'*' | b'`' | b'#'))?;
+        Some(format!(
+            "line {number} has {} `{}` in a row, more than the {MAX_MARKS} that can be read",
+            run.len(),
+            char::from(run[0])
+        ))
+    })
+}
+
 fn parse(input: &ParseInput<'_>) -> Dom {
     let page = input.path.to_path_buf();
+    if let Some(problem) = too_many_marks(input.text) {
+        return failed(&page, input.text, &problem);
+    }
     let base = page.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     // acdc joins targets onto an absolute base; resolvers are asked beside the page as it
     // was given, which may be relative.
@@ -165,15 +244,22 @@ fn parse(input: &ParseInput<'_>) -> Dom {
                         Some(tags) => select_tagged(&text, tags),
                         None => text,
                     };
-                    let (lf, removed) = as_acdc_reads(&text);
+                    if let Some(problem) = too_many_marks(&text) {
+                        return Err(acdc::IncludeSourceError::new(
+                            acdc::IncludeSourceErrorKind::Unavailable,
+                            problem,
+                        ));
+                    }
+                    let read = AsRead::new(&text);
+                    let protected = for_acdc(&read.text);
                     if let Ok(mut map) = resolved.lock() {
                         map.insert(
                             requested.clone(),
-                            (path, Arc::from(text.as_str()), Arc::from(removed)),
+                            (path, Arc::from(text.as_str()), Arc::new(read)),
                         );
                     }
                     Ok(acdc::IncludeSource::from_reader(Cursor::new(
-                        for_acdc(&lf).into_bytes(),
+                        protected.into_bytes(),
                     )))
                 }
                 None => Err(acdc::IncludeSourceError::new(
@@ -198,8 +284,8 @@ fn parse(input: &ParseInput<'_>) -> Dom {
         Ok(options) => options,
         Err(error) => return failed(&page, input.text, &error.to_string()),
     };
-    let (lf, page_removed) = as_acdc_reads(input.text);
-    let protected = for_acdc(&lf);
+    let page_read = AsRead::new(input.text);
+    let protected = for_acdc(&page_read.text);
     let parsed = match acdc::parse(&protected, &options) {
         Ok(parsed) => parsed,
         Err(error) => return failed(&page, input.text, &error.to_string()),
@@ -209,7 +295,7 @@ fn parse(input: &ParseInput<'_>) -> Dom {
         parsed: &parsed,
         page,
         page_text: input.text,
-        page_removed,
+        page_read,
         resolved,
         verbatim: std::cell::Cell::new(false),
         heading_ids: std::cell::RefCell::default(),
@@ -551,8 +637,7 @@ struct Converter<'p> {
     parsed: &'p acdc::ParseResult,
     page: PathBuf,
     page_text: &'p str,
-    /// Where the page's bytes that acdc does not read were, for [`original_offset`].
-    page_removed: Vec<usize>,
+    page_read: AsRead,
     resolved: HashMap<PathBuf, Resolved>,
     /// Set while converting verbatim content, which takes no replacements.
     verbatim: std::cell::Cell<bool>,
@@ -621,7 +706,7 @@ impl Converter<'_> {
             Some(file) => self
                 .resolved
                 .get(&file)
-                .map_or(file, |(path, _, _)| path.clone()),
+                .map_or(file, |(path, ..)| path.clone()),
         }
     }
 
@@ -632,20 +717,35 @@ impl Converter<'_> {
 
     fn span_of_source_location(&self, source: &acdc::SourceLocation) -> SourceSpan {
         let location = &source.location;
-        // acdc's end offset is the start of the last character; spans end after it.
-        let (text, removed): (Option<&str>, &[usize]) = match &source.file {
-            None => (Some(self.page_text), &self.page_removed),
-            Some(file) => match self.resolved.get(file) {
-                Some((_, text, removed)) => (Some(&**text), &**removed),
-                None => (None, &[]),
-            },
+        let (text, read) = match &source.file {
+            None => (Some(self.page_text), Some(&self.page_read)),
+            Some(file) => self
+                .resolved
+                .get(file)
+                .map_or((None, None), |(_, text, read)| {
+                    (Some(&**text), Some(&**read))
+                }),
         };
-        let start = original_offset(removed, location.absolute_start, false);
-        let last = original_offset(
-            removed,
-            location.absolute_end.max(location.absolute_start),
-            true,
-        );
+        let removed = read.map_or(&[][..], |read| &read.removed);
+        let first = read
+            .and_then(|read| {
+                read.linked_include(location.start.line)
+                    .map(|directive| directive.start)
+                    .or_else(|| read.offset(&location.start))
+            })
+            .unwrap_or(location.absolute_start);
+        // acdc's end is the last character; spans end after it. One in another file than the
+        // start is no place in this one.
+        let last = read
+            .filter(|_| location.end.file == location.start.file)
+            .and_then(|read| {
+                read.linked_include(location.end.line)
+                    .map(|directive| directive.end - 1)
+                    .or_else(|| read.offset(&location.end))
+            })
+            .unwrap_or(location.absolute_end);
+        let start = original_offset(removed, first, false);
+        let last = original_offset(removed, last.max(first), true);
         let end = text
             .and_then(|text| text.get(last..))
             .and_then(|rest| rest.chars().next())
@@ -716,7 +816,7 @@ impl Converter<'_> {
         let range = self.span_of_source_location(&source).range;
         let text = match &source.file {
             None => self.page_text,
-            Some(file) => self.resolved.get(file).map_or("", |(_, text, _)| &**text),
+            Some(file) => self.resolved.get(file).map_or("", |(_, text, ..)| &**text),
         };
         // As acdc read it, with `\n` line ends.
         text.get(range.start..range.end)

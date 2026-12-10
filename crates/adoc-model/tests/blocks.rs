@@ -882,3 +882,84 @@ fn a_new_block_of_nothing_but_line_breaks_is_refused() {
     };
     assert!(build(text).apply(&item).is_err());
 }
+
+#[test]
+fn an_admonition_keeps_its_id_title_and_roles() {
+    // The anchor was found by the `model_roundtrip` fuzz target: Backspace at the start of an
+    // admonition's text took everything above the text with the label.
+    let join = |text: &str| {
+        let at = offset(text, "Mind");
+        apply(text, Step::JoinBackward { at }).0
+    };
+    let to = |text: &str, kind: BlockType| {
+        let at = offset(text, "Mind");
+        apply(text, Step::SetBlockType { at, kind }).0
+    };
+    let tip = BlockType::Admonition(AdmonitionKind::Tip);
+
+    let text = "[[gap]]\n.Beware\nNOTE: Mind *it*.\n";
+    let above = "[[gap]]\n.Beware\n";
+    assert_eq!(join(text), format!("{above}Mind *it*.\n"));
+    for (kind, block) in [
+        (BlockType::Paragraph, "Mind *it*."),
+        (BlockType::Heading(2), "=== Mind *it*."),
+        (tip, "TIP: Mind *it*."),
+        (BlockType::Code, "----\nMind it.\n----"),
+        (BlockType::Quote, "____\nMind *it*.\n____"),
+    ] {
+        assert_eq!(to(text, kind), format!("{above}{block}\n"), "{kind:?}");
+    }
+
+    // The label on a line of its own: the line goes, or only the label when it holds more.
+    let text = "[[gap]]\n[NOTE]\n.Beware\nMind it.\n";
+    assert_eq!(join(text), "[[gap]]\n.Beware\nMind it.\n");
+    assert_eq!(
+        to(text, BlockType::Heading(2)),
+        "[[gap]]\n.Beware\n=== Mind it.\n"
+    );
+    assert_eq!(to(text, tip), "[[gap]]\n[TIP]\n.Beware\nMind it.\n");
+    let text = "[NOTE#gap.loud]\nMind it.\n";
+    assert_eq!(join(text), "[#gap.loud]\nMind it.\n");
+    assert_eq!(to(text, tip), "[TIP#gap.loud]\nMind it.\n");
+}
+
+#[test]
+fn blocks_after_escaped_directives_are_edited_where_they_are() {
+    // Each escaped directive used to place what follows a byte early: after three the blocks
+    // held each other's text and could not be edited.
+    let escaped = "\\include::a.adoc[]\n".repeat(8);
+    let text = format!("----\n{escaped}----\n\nFirst.\n\nMind *it*.\n\n* item\n");
+    let model = build(&text);
+    let shown: Vec<&str> = model
+        .text_blocks()
+        .filter(|(_, node, _)| node.is_editable())
+        .map(|(_, _, block)| block.display.as_str())
+        .collect();
+    assert!(
+        shown.ends_with(&["First.", "Mind it.", "item"]),
+        "{shown:?}"
+    );
+    let at = offset(&text, "Mind");
+    let kind = BlockType::Heading(1);
+    let (after, _) = apply(&text, Step::SetBlockType { at, kind });
+    assert_eq!(after, text.replace("Mind", "== Mind"));
+}
+
+#[test]
+fn backspace_in_an_unclosed_admonition_keeps_its_label() {
+    // Found by the `model_roundtrip` fuzz target: until its closing line is typed, the block
+    // runs to the end of the page, and Backspace in any paragraph there took the label away.
+    let text = "[CAUTION]\n====\nMind it.\n\nNext.\n\nLast.\n";
+    let model = build(text);
+    let join = |needle| {
+        model.apply(&Step::JoinBackward {
+            at: offset(text, needle),
+        })
+    };
+    assert!(join("Mind").is_err(), "nothing to join inside the block");
+    let edits = join("Last").unwrap().edits;
+    assert_eq!(
+        apply_edits(text, &edits),
+        "[CAUTION]\n====\nMind it.\n\nNext.\nLast.\n"
+    );
+}

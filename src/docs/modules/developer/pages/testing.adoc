@@ -900,7 +900,9 @@ The corpus is not committed.
 `adoc_parser::parse` returns for any text, and every range it reports (title, sections, attributes, anchors, references, includes, images and diagnostics) is a range of the text on character boundaries.
 
 `parse_dom`::
-`AcdcParser` returns for any text on a thread with the 2 MiB stack of the engine's workers, and every block span in the page lies in the text on character boundaries.
+`AcdcParser` returns for any text, and every block span in the page lies in the text on character boundaries.
+The target parses on a thread with a 16 MiB stack, because AddressSanitizer's stack frames are several times larger than a release build's; the engine's workers have 2 MiB.
+`adoc-dom` gives acdc-parser no run of more than 200 `*`, `#` or backtick characters, since acdc-parser recurses into each pair and a long run overflowed the stack, and shows such a page as its source with a warning.
 `catch_unwind` in `adoc-dom` does not catch a stack overflow or an abort, which is what this target looks for.
 libFuzzer's panic hook aborts on any panic, so a panic the guard would catch is reported too.
 Run it with `-rss_limit_mb=4096`.

@@ -2,14 +2,78 @@
 //! that need its own Typst package turned into plain maths: `\text{…}` becomes a string,
 //! `\sqrt[n]{…}` a `root`, and `\operatorname{…}` an `op`.
 
+use mitex_parser::{
+    spec::ContextFeature,
+    syntax::{SyntaxKind, SyntaxNode},
+};
+use mitex_spec_gen::DEFAULT_SPEC;
+
 use crate::MathError;
 
 /// `source` as Typst maths.
 pub fn convert(source: &str) -> Result<String, MathError> {
+    check_arguments(source)?;
     let converted = mitex::convert_math(source, None).map_err(MathError::new)?;
     let converted = texts_as_strings(&converted)?;
     let converted = roots(&converted);
     Ok(operator_names(&converted))
+}
+
+/// Refuses what mitex panics on: it reads the first argument of `\label`, `\includegraphics`,
+/// `\caption` and `tabular`, and takes its braces off, without looking whether they are there,
+/// and an environment's name the same way. All but `\label` are written as Typst code, which a
+/// formula may not hold, so they are refused whatever their arguments.
+fn check_arguments(source: &str) -> Result<(), MathError> {
+    for node in mitex_parser::parse(source, DEFAULT_SPEC.clone()).descendants() {
+        match node.kind() {
+            SyntaxKind::ItemCmd => {
+                let name = token_text(&node, SyntaxKind::ClauseCommandName).unwrap_or_default();
+                match name.as_str() {
+                    "\\label" if !first_argument_is_braced(&node) => {
+                        return Err(MathError::new("\\label needs a name in braces"));
+                    }
+                    "\\includegraphics" | "\\caption" => {
+                        return Err(MathError::new(format!("{name} is not maths")));
+                    }
+                    _ => {}
+                }
+            }
+            SyntaxKind::ItemBegin => {
+                let name = token_text(&node, SyntaxKind::TokenCommandSym)
+                    .ok_or_else(|| MathError::new("\\begin needs an environment's name"))?;
+                let name = name.trim();
+                if DEFAULT_SPEC.get_env(name).is_some_and(|shape| {
+                    matches!(
+                        shape.ctx_feature,
+                        ContextFeature::IsFigure | ContextFeature::IsTable
+                    )
+                }) {
+                    return Err(MathError::new(format!("{name} is not maths")));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The first token of `kind` directly in `node`: the name of a command, with its backslash, or of
+/// the environment a `\begin` starts.
+fn token_text(node: &SyntaxNode, kind: SyntaxKind) -> Option<String> {
+    node.children_with_tokens()
+        .filter_map(|child| child.into_token())
+        .find(|token| token.kind() == kind)
+        .map(|token| token.text().to_owned())
+}
+
+fn first_argument_is_braced(command: &SyntaxNode) -> bool {
+    command
+        .children()
+        .find(|child| child.kind() == SyntaxKind::ClauseArgument)
+        .is_some_and(|argument| {
+            let text = argument.text().to_string();
+            text.len() >= 2 && text.starts_with('{') && text.ends_with('}')
+        })
 }
 
 /// `#textmath[…];`, mitex's text in maths, as a Typst string: its escapes undone, then the

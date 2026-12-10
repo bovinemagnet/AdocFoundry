@@ -1004,3 +1004,203 @@ fn a_lone_carriage_return_keeps_spans() {
         .collect();
     assert_eq!(covered, ["One", "Two.", "Three.", "\u{e9}\u{e9}"]);
 }
+
+#[test]
+fn an_include_linked_instead_of_read_keeps_its_span() {
+    // Found by the `parse_dom` fuzz target. acdc-parser puts `link:<target>[role=include]` in
+    // place of an include it takes for a URI, and gives the block offsets in that text, which
+    // ran past the directive and over the block after it.
+    let covered = |text: &str| -> Vec<String> {
+        let dom = AcdcParser.parse(&ParseInput::new(Path::new("page.adoc"), text));
+        dom.walk()
+            .iter()
+            .map(|block| {
+                let range = block.meta.span.range;
+                text.get(range.start..range.end)
+                    .unwrap_or_else(|| panic!("{range:?} is not in {text:?}"))
+                    .to_owned()
+            })
+            .collect()
+    };
+    assert_eq!(covered("\ninclude::po:o[]"), ["include::po:o[]"]);
+    for include in [
+        "include::https://example.org/a.adoc[]",
+        // Longer than the link put in its place.
+        "include::po:o[leveloffset=+1,lines=1..20]",
+    ] {
+        assert_eq!(
+            covered(&format!("One.\n\n{include}\n\nTwo.\n")),
+            ["One.", include, "Two."]
+        );
+        assert_eq!(
+            covered(&format!("One.\r\n\r\n{include}  \r\n\r\nTwo.\r\n")),
+            ["One.", include, "Two."]
+        );
+        let joined = format!("Before\n{include}\nafter.");
+        assert_eq!(
+            covered(&format!("{joined}\n\nTwo.\n")),
+            [joined.as_str(), "Two."]
+        );
+    }
+}
+
+#[test]
+fn a_linked_include_after_one_that_is_read_keeps_its_span() {
+    struct Lines;
+    impl IncludeResolver for Lines {
+        fn read(&self, requested: &Path) -> Option<(PathBuf, String)> {
+            let text = "Read one.\n\nRead two.\n\nRead three.\n";
+            Some((requested.to_owned(), text.to_owned()))
+        }
+    }
+    let linked = "include::https://example.org/a.adoc[]";
+    let text = format!("include::lines.adoc[]\n\n{linked}\n\nTwo.\n");
+    let path = Path::new("/page.adoc");
+    let mut input = ParseInput::new(path, &text);
+    input.includes = Arc::new(Lines);
+    let dom = AcdcParser.parse(&input);
+    let blocks = dom.walk();
+    let covered: Vec<&str> = blocks
+        .iter()
+        .filter(|block| block.meta.span.path == path)
+        .map(|block| &text[block.meta.span.range.start..block.meta.span.range.end])
+        .collect();
+    assert_eq!(blocks.len(), 5, "three blocks read, two on the page");
+    assert_eq!(covered, [linked, "Two."]);
+}
+
+#[test]
+fn spans_after_an_escaped_directive_are_the_files() {
+    // Found by the `parse_dom` fuzz target. acdc-parser takes the backslash off an escaped
+    // directive and counts offsets without it, so everything after one was placed a byte early.
+    let text = "One.\n\n----\n\\include::a.adoc[]\n\\ifdef::x[]\n----\n\n\u{e9}\u{e9}\n\nTwo.\n";
+    let dom = AcdcParser.parse(&ParseInput::new(Path::new("page.adoc"), text));
+    let covered: Vec<&str> = dom
+        .walk()
+        .iter()
+        .map(|block| &text[block.meta.span.range.start..block.meta.span.range.end])
+        .collect();
+    assert_eq!(
+        covered,
+        [
+            "One.",
+            "----\n\\include::a.adoc[]\n\\ifdef::x[]\n----",
+            "\u{e9}\u{e9}",
+            "Two."
+        ]
+    );
+}
+
+#[test]
+fn an_indented_include_keeps_its_spans() {
+    // `indent=` moves every line, and acdc-parser leaves the offsets where it moved them to.
+    struct Indented;
+    const INCLUDED: &str = "Read *one*.\n\nRead two.\n";
+    impl IncludeResolver for Indented {
+        fn read(&self, requested: &Path) -> Option<(PathBuf, String)> {
+            Some((requested.to_owned(), INCLUDED.to_owned()))
+        }
+    }
+    let path = Path::new("/page.adoc");
+    let text =
+        "First.\n\n----\ninclude::a.adoc[indent=2]\n----\n\ninclude::a.adoc[indent=0]\n\nLast.\n";
+    let mut input = ParseInput::new(path, text);
+    input.includes = Arc::new(Indented);
+    let dom = AcdcParser.parse(&input);
+    let covered: Vec<&str> = dom
+        .walk()
+        .iter()
+        .map(|block| {
+            let range = block.meta.span.range;
+            let text = if block.meta.span.path == path {
+                text
+            } else {
+                INCLUDED
+            };
+            &text[range.start..range.end]
+        })
+        .collect();
+    assert_eq!(
+        covered,
+        [
+            "First.",
+            "----\ninclude::a.adoc[indent=2]\n----",
+            "Read *one*.",
+            "Read two.",
+            "Last."
+        ]
+    );
+}
+
+#[test]
+fn an_include_of_a_missing_file_keeps_its_span() {
+    let path = Path::new("/page.adoc");
+    let text = "One.\n\ninclude::missing.adoc[]\n\nTwo.\n";
+    let mut input = ParseInput::new(path, text);
+    input.includes = Arc::new(NoIncludes);
+    let dom = AcdcParser.parse(&input);
+    let covered: Vec<&str> = dom
+        .walk()
+        .iter()
+        .map(|block| &text[block.meta.span.range.start..block.meta.span.range.end])
+        .collect();
+    assert_eq!(covered, ["One.", "include::missing.adoc[]", "Two."]);
+}
+
+#[test]
+fn a_long_run_of_marks_is_shown_as_source() {
+    // Found by the `parse_dom` fuzz target. acdc-parser nests two marks of a run in the next
+    // two, so a long run overflowed the stack, which ends the app: no panic, nothing to catch.
+    for mark in ["*", "`", "#"] {
+        let run = mark.repeat(5000);
+        for text in [
+            format!("One.\n\nTwo {run}\n"),
+            format!("== Head {run}\n"),
+            format!("|===\n|a {run}\n|===\n"),
+            format!("[subs=quotes]\n----\nx {run}\n----\n"),
+        ] {
+            let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+            let shown = match &dom.blocks[..] {
+                [block] => match &block.kind {
+                    BlockKind::Unsupported { source, .. } => Some(source),
+                    _ => None,
+                },
+                _ => None,
+            };
+            assert_eq!(shown, Some(&text), "the page as it is written");
+            assert!(dom.warnings[0].message.contains(mark), "{:?}", dom.warnings);
+        }
+    }
+    // Runs of what does not nest are read however long.
+    let text = format!("a {}\n\n{}\n\nb\n", "-".repeat(5000), "_".repeat(300));
+    let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+    assert_eq!(dom.walk().len(), 3);
+}
+
+#[test]
+fn an_included_file_with_a_long_run_of_marks_is_not_read() {
+    struct Stars;
+    impl IncludeResolver for Stars {
+        fn read(&self, requested: &Path) -> Option<(PathBuf, String)> {
+            let text = format!("Read {}\n", "*".repeat(5000));
+            Some((requested.to_owned(), text))
+        }
+    }
+    let text = "One.\n\ninclude::a.adoc[]\n\nTwo.\n";
+    let mut input = ParseInput::new(Path::new("/page.adoc"), text);
+    input.includes = Arc::new(Stars);
+    let dom = AcdcParser.parse(&input);
+    let covered: Vec<&str> = dom
+        .walk()
+        .iter()
+        .map(|block| &text[block.meta.span.range.start..block.meta.span.range.end])
+        .collect();
+    assert_eq!(covered, ["One.", "include::a.adoc[]", "Two."]);
+    assert!(
+        dom.warnings
+            .iter()
+            .any(|warning| warning.span.as_ref().is_some_and(|span| span.line == 3)),
+        "{:?}",
+        dom.warnings
+    );
+}

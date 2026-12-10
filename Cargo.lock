@@ -392,6 +392,8 @@ version = "0.17.2"
 dependencies = [
  "asciimath-parser",
  "mitex",
+ "mitex-parser",
+ "mitex-spec-gen",
  "typst-library",
  "typst-syntax",
 ]

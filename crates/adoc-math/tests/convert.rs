@@ -119,3 +119,54 @@ fn half_typed_maths_does_not_panic() {
         let _ = to_typst(Notation::Latex, source);
     }
 }
+
+#[test]
+fn latex_that_mitex_cannot_take_is_refused() {
+    // The first was found by the `math_is_safe` fuzz target: mitex takes the braces off a
+    // label without looking for them, and a comment had swallowed the closing one.
+    for source in [
+        "\\label{fn%\u{1}^0=1}^|ih'n}\u{fffd}",
+        r"\label",
+        r"\label x",
+        r"\label{",
+        "\\label\u{e9}",
+        r"\begin{aligned} a \label \end{aligned}",
+        r"\includegraphics",
+        r"\includegraphics x",
+        r"\begin",
+        r"\begin{}",
+        r"\begin{tabular} a \end{tabular}",
+        r"\begin{tabular}x a \end{tabular}",
+        r"\begin{figure} \caption \end{figure}",
+    ] {
+        assert!(to_typst(Notation::Latex, source).is_err(), "{source}");
+    }
+    // A label that can be read shows nothing.
+    let labelled = to_typst(Notation::Latex, r"a = b \label{eq:one}").unwrap();
+    assert!(!labelled.as_str().contains("eq"), "{labelled:?}");
+}
+
+#[test]
+fn no_half_typed_command_or_environment_panics() {
+    let mut tried = 0;
+    for (name, _) in mitex_spec_gen::DEFAULT_SPEC.items() {
+        for source in [
+            format!(r"\{name}"),
+            format!(r"\{name} é"),
+            format!(r"\{name}{{"),
+            format!(r"\{name}{{%é}}"),
+            format!(r"\{name}["),
+            format!(r"\{name}[]{{}}"),
+            format!(r"{{\{name}}}^\{name}"),
+            format!(r"\begin{{{name}}}"),
+            format!(r"\begin{{{name}}}é\\&\end{{{name}}}"),
+            format!(r"\begin{{{name}}}{{%é}} \item \end{{{name}}}"),
+            format!(r"\begin{{aligned}} \{name} \\ \{name} & \end{{aligned}}"),
+        ] {
+            let converted = std::panic::catch_unwind(|| to_typst(Notation::Latex, &source));
+            assert!(converted.is_ok(), "{source}");
+            tried += 1;
+        }
+    }
+    assert!(tried > 1_000, "mitex's commands are listed: {tried}");
+}

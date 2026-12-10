@@ -911,6 +911,10 @@ mod tests {
                 DiagnosticCode::AntoraInvalidCoordinate,
             ),
             (
+                "image::ROOT:logo@2x.png[]\n",
+                DiagnosticCode::AntoraInvalidCoordinate,
+            ),
+            (
                 "image::pictures$x.svg[]\n",
                 DiagnosticCode::AntoraInvalidFamily,
             ),
