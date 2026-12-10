@@ -109,6 +109,12 @@ fn delimiter_of(line: &str) -> Option<&str> {
     .then_some(line)
 }
 
+/// Whether `character` is blank to the parser. Other white space (a non-breaking space, a form
+/// feed) is text: a line of it is a paragraph.
+fn is_blank(character: char) -> bool {
+    matches!(character, ' ' | '\t' | '\r' | '\n')
+}
+
 /// A line that gives the next block metadata: `[attributes]`, `[[anchor]]` or `.Title`.
 fn is_metadata(line: &str) -> bool {
     let line = line.trim_end();
@@ -141,17 +147,20 @@ impl<'a> Builder<'a> {
         &self.source[line.start..line.end]
     }
 
-    /// `range` without trailing whitespace.
+    /// `range` without blanks at either end.
     fn trim(&self, range: SourceRange) -> SourceRange {
         let text = self.text(range);
-        let start = range.start + (text.len() - text.trim_start().len());
-        let end = range.start + text.trim_end().len();
+        let start = range.start + (text.len() - text.trim_start_matches(is_blank).len());
+        let end = range.start + text.trim_end_matches(is_blank).len();
         SourceRange::new(start.min(end), end)
     }
 
     fn trim_end(&self, range: SourceRange) -> SourceRange {
         let text = self.text(range);
-        SourceRange::new(range.start, range.start + text.trim_end().len())
+        SourceRange::new(
+            range.start,
+            range.start + text.trim_end_matches(is_blank).len(),
+        )
     }
 
     fn is_from_page(&self, block: &Block) -> bool {
@@ -434,17 +443,17 @@ impl<'a> Builder<'a> {
         range.end
     }
 
-    /// `start` moved past whitespace, and `end` to the end of its line: parser spans can be a
+    /// `start` moved past blanks, and `end` to the end of its line: parser spans can be a
     /// byte short at either end, or fall inside a character.
     fn snap(&self, start: usize, end: usize, limit: usize) -> SourceRange {
         let start = self.source.ceil_char_boundary(start.min(limit));
         let text = self.text(SourceRange::new(start, limit));
-        let start = start + (text.len() - text.trim_start().len());
+        let start = start + (text.len() - text.trim_start_matches(is_blank).len());
         let end = self.source.ceil_char_boundary(end.clamp(start, limit));
         let line_end = self.source[end..limit]
             .find('\n')
             .map_or(limit, |offset| end + offset);
-        let end = if end > start && !self.source[end..line_end].trim().is_empty() {
+        let end = if end > start && !self.source[end..line_end].chars().all(is_blank) {
             line_end
         } else {
             end
