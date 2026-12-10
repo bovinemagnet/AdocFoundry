@@ -51,6 +51,12 @@ peg::parser! {
         // Group consecutive ordinary nodes so profiles need no vector per node.
         // Expansions still run at their source position, before later macros.
         pub(crate) rule inlines() -> Vec<InlineNode<'input>>
+        = within_nesting() inlines:inlines_at_level() { inlines }
+
+        rule within_nesting()
+        = {? state.check_nesting() }
+
+        rule inlines_at_level() -> Vec<InlineNode<'input>>
         = check_attribute_profiles() chunks:(profiled_attribute() / nodes:normal_inline()+ { nodes })+ {? expand_escaped_index_terms(chunks.into_iter().flatten().collect(), state) }
         / nodes:normal_inline()+ {? expand_escaped_index_terms(nodes, state) }
 
@@ -64,6 +70,9 @@ peg::parser! {
         = inlines()
 
         pub(crate) rule verbatim_inlines() -> Vec<InlineNode<'input>>
+        = within_nesting() inlines:verbatim_inlines_at_level() { inlines }
+
+        rule verbatim_inlines_at_level() -> Vec<InlineNode<'input>>
         = check_attribute_profiles() chunks:(profiled_attribute() / nodes:verbatim_inline()+ { nodes })+ {? expand_escaped_index_terms(chunks.into_iter().flatten().collect(), state) }
         / nodes:verbatim_inline()+ {? expand_escaped_index_terms(nodes, state) }
 
@@ -197,6 +206,9 @@ peg::parser! {
         /// Only matches formatting markup + escaped markup + plain text.
         /// Explicit attribute profiles can insert their own enabled constructs.
         pub(crate) rule quotes_only_inlines() -> Vec<InlineNode<'input>>
+        = within_nesting() inlines:quotes_only_inlines_at_level() { inlines }
+
+        rule quotes_only_inlines_at_level() -> Vec<InlineNode<'input>>
         = check_attribute_profiles() chunks:(profiled_attribute() / nodes:quotes_inline()+ { nodes })+ { chunks.into_iter().flatten().collect() }
         / quotes_inline()+
 

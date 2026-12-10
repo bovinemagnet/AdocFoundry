@@ -39,8 +39,20 @@ struct XrefCaptionLabelSnapshots<'a> {
     last: Option<(Weak<DocumentAttributes<'a>>, NonZeroUsize)>,
 }
 
+/// How deeply a page may nest. The grammar calls itself for each level, so this bounds the stack
+/// a page takes: under 1 MB in a release build. A block, list, link or footnote counts as two, at
+/// 9 to 13 KB each, and marked text as one, at 7 KB, which leaves room for 200 marks in a row.
+const MAX_NESTING: usize = 120;
+
 #[derive(Debug)]
 pub(crate) struct ParserState<'a> {
+    /// What encloses the content being parsed, counted as for [`MAX_NESTING`].
+    pub(crate) nesting: usize,
+    /// Where the last level of blocks to be entered starts.
+    level_start: usize,
+    /// Where the page first went past [`MAX_NESTING`]. The grammar recovers from a failure by
+    /// leaving content out, so this is kept, and the page refused, however the parse ends.
+    too_deep: Rc<Cell<Option<usize>>>,
     pub(crate) document_attributes: Rc<DocumentAttributes<'a>>,
     /// Attributes inherited by the current nested document. Asciidoctor-style
     /// table cells may read these values, but attribute entries in the cell
@@ -580,6 +592,9 @@ impl<'a> ParserState<'a> {
             scope: ParserScope::Document,
             inline_ctx: InlineContext::default(),
             next_at_sign_cache: Cell::new(None),
+            nesting: 0,
+            level_start: 0,
+            too_deep: Rc::default(),
         }
     }
 
@@ -624,6 +639,9 @@ impl<'a> ParserState<'a> {
                 ..InlineContext::default()
             },
             next_at_sign_cache: Cell::new(None),
+            nesting: 0,
+            level_start: 0,
+            too_deep: Rc::default(),
         }
     }
 
@@ -668,7 +686,46 @@ impl<'a> ParserState<'a> {
             scope: ParserScope::Inline,
             inline_ctx,
             next_at_sign_cache: Cell::new(None),
+            nesting: parent.nesting + 1,
+            level_start: parent.level_start,
+            too_deep: Rc::clone(&parent.too_deep),
         }
+    }
+
+    /// Enter a level of blocks or of a list, which starts at `start`. It is entered, and is to be
+    /// left, on failure too.
+    pub(crate) fn enter_level(&mut self, start: usize) -> Result<(), &'static str> {
+        self.level_start = start;
+        self.nesting += 2;
+        self.check_nesting()
+    }
+
+    pub(crate) fn leave_level(&mut self) {
+        self.nesting -= 2;
+    }
+
+    /// Fail when the content is nested too deeply, and from then on, so that no other reading of
+    /// it is tried at each of the levels around it.
+    pub(crate) fn check_nesting(&self) -> Result<(), &'static str> {
+        if self.nesting > MAX_NESTING && self.too_deep.get().is_none() {
+            self.too_deep.set(Some(self.level_start));
+        }
+        match self.too_deep.get() {
+            Some(_) => Err("content nested less deeply"),
+            None => Ok(()),
+        }
+    }
+
+    /// The error for a page that went past [`MAX_NESTING`].
+    pub(crate) fn nesting_error(&self) -> Option<Error> {
+        let start = self.too_deep.get()?;
+        let source = self.create_error_source_location(self.create_location(start, start));
+        let file = match &source.file {
+            Some(file) => format!(" in {}", file.display()),
+            None => String::new(),
+        };
+        let message = format!("blocks, lists or inline markup nested too deeply{file}");
+        Some(Error::Parse(Box::new(source), message))
     }
 
     /// Warn about unexpected trailing content after a block macro's attribute list.

@@ -7,8 +7,8 @@ use std::{
 };
 
 use adoc_dom::{
-    AcdcParser, BlockKind, DocumentParser, IncludeResolver, Inline, ListKind, NoIncludes,
-    ParseInput,
+    AcdcParser, Block, BlockKind, DocumentParser, Dom, IncludeResolver, Inline, ListKind,
+    NoIncludes, ParseInput,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -1203,6 +1203,122 @@ fn an_included_file_with_a_long_run_of_marks_is_not_read() {
         "{:?}",
         dom.warnings
     );
+}
+
+/// `levels` of one kind of nesting around a word.
+fn nested(kind: &str, levels: usize) -> String {
+    // Each fence is longer than those inside it, as blocks of one kind need to be.
+    let fences = |fence: &dyn Fn(usize) -> String| {
+        let open: Vec<String> = (0..levels).map(|level| fence(levels - level)).collect();
+        let close: Vec<&str> = open.iter().rev().map(|line| line.trim_start()).collect();
+        format!("{}word\n{}", open.concat(), close.concat())
+    };
+    let list = |marker: &dyn Fn(usize) -> String| -> String {
+        (1..=levels)
+            .map(|level| format!("{} word\n", marker(level)))
+            .collect()
+    };
+    match kind {
+        "examples" => fences(&|length| format!("{}\n", "=".repeat(3 + length))),
+        "quotes" => fences(&|length| format!("{}\n", "_".repeat(3 + length))),
+        "Markdown quotes" => format!("{}word\n", "> ".repeat(levels)),
+        "numbered lists" => list(&|level| ".".repeat(level)),
+        "mixed lists" => list(&|level| ["*", "."][level % 2].repeat(level.div_ceil(2))),
+        "blocks in lists" => {
+            let mut text = String::new();
+            for level in 0..levels / 2 {
+                text += &format!("* word\n+\n{}\n", "=".repeat(4 + levels - level));
+            }
+            text + "word\n"
+        }
+        "links" => format!(
+            "{}word{}\n",
+            "https://a.b[".repeat(levels),
+            "]".repeat(levels)
+        ),
+        "footnotes" => format!(
+            "{}word{}\n",
+            "footnote:[".repeat(levels),
+            "]".repeat(levels)
+        ),
+        _ => unreachable!("{kind}"),
+    }
+}
+
+const NESTED: [&str; 8] = [
+    "examples",
+    "quotes",
+    "Markdown quotes",
+    "numbered lists",
+    "mixed lists",
+    "blocks in lists",
+    "links",
+    "footnotes",
+];
+
+/// Runs `check` with room for a debug build's frames, several times a release build's.
+fn with_a_large_stack(check: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(check)
+        .expect("a thread")
+        .join()
+        .expect("the check passed");
+}
+
+fn shown_as_source(dom: &Dom, text: &str) -> bool {
+    matches!(&dom.blocks[..], [Block { kind: BlockKind::Unsupported { source, .. }, .. }] if source == text)
+}
+
+#[test]
+fn a_page_nested_too_deeply_is_shown_as_source() {
+    // acdc-parser calls itself for each level, so a deep page overflowed the stack, which ends
+    // the app: no panic, nothing to catch. `vendor/acdc-parser` is patched to refuse it.
+    with_a_large_stack(|| {
+        for kind in NESTED {
+            let text = format!("First.\n\n{}\nLast.\n", nested(kind, 400));
+            let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+            assert!(shown_as_source(&dom, &text), "{kind}: the page as written");
+            let message = &dom.warnings[0].message;
+            assert!(message.contains("nested too deeply"), "{kind}: {message}");
+        }
+    });
+}
+
+#[test]
+fn a_page_nested_as_deeply_as_is_read_loses_nothing() {
+    with_a_large_stack(|| {
+        for kind in NESTED {
+            let text = format!("First.\n\n{}\nLast.\n", nested(kind, 50));
+            let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+            assert!(!shown_as_source(&dom, &text), "{kind}: {:?}", dom.warnings);
+        }
+        // The longest run of marks that is read, some way into a page's blocks.
+        for mark in ["*", "`", "#"] {
+            let text = format!("{}a {} b\n", "> ".repeat(8), mark.repeat(200));
+            let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+            assert!(!shown_as_source(&dom, &text), "{mark}: {:?}", dom.warnings);
+        }
+    });
+}
+
+#[test]
+fn an_included_file_nested_too_deeply_is_named() {
+    struct Deep;
+    impl IncludeResolver for Deep {
+        fn read(&self, requested: &Path) -> Option<(PathBuf, String)> {
+            Some((requested.to_owned(), nested("quotes", 400)))
+        }
+    }
+    with_a_large_stack(|| {
+        let text = "One.\n\ninclude::deep.adoc[]\n\nTwo.\n";
+        let mut input = ParseInput::new(Path::new("/page.adoc"), text);
+        input.includes = Arc::new(Deep);
+        let dom = AcdcParser.parse(&input);
+        assert!(shown_as_source(&dom, text));
+        let message = &dom.warnings[0].message;
+        assert!(message.contains("deep.adoc"), "{message}");
+    });
 }
 
 #[test]

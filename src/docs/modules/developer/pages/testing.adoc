@@ -903,6 +903,7 @@ The corpus is not committed.
 `AcdcParser` returns for any text, and every block span in the page lies in the text on character boundaries.
 The target parses on a thread with a 16 MiB stack, because AddressSanitizer's stack frames are several times larger than a release build's; the engine's workers have 2 MiB.
 `adoc-dom` gives acdc-parser no run of more than 200 `*`, `#` or backtick characters, since acdc-parser recurses into each pair and a long run overflowed the stack, and shows such a page as its source with a warning.
+The vendored parser also limits nesting in general (blocks, lists and inline markup together), for the same reason.
 `catch_unwind` in `adoc-dom` does not catch a stack overflow or an abort, which is what this target looks for.
 libFuzzer's panic hook aborts on any panic, so a panic the guard would catch is reported too.
 Run it with `-rss_limit_mb=4096`.

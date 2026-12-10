@@ -823,7 +823,24 @@ peg::parser! {
             blocks.into_iter().collect()
         }
 
+        // Each rule the grammar reaches itself through is two: one that counts a level of nesting
+        // around the other, which reads the content. The level is left when nothing matched too,
+        // by an alternative that never does (`[_]` shows the macro that it cannot match nothing),
+        // and that adds nothing to what a failure says was expected.
+        rule enter_level(offset: usize)
+        = start:position!() {? state.enter_level(start + offset) }
+
+        rule leave_level()
+        = { state.leave_level() }
+
+        rule leave_unmatched_level<T>() -> T
+        = quiet!{ leave_level() [_] {? Err("nested content") } }
+
         pub(crate) rule block(offset: usize, parent_section_level: Option<SectionLevel>, direct_parent_section_kind: Option<SectionKind>) -> Result<Block<'input>, Error>
+        = enter_level(offset) matched:block_at_level(offset, parent_section_level, direct_parent_section_kind) leave_level() { matched }
+        / leave_unmatched_level()
+
+        rule block_at_level(offset: usize, parent_section_level: Option<SectionLevel>, direct_parent_section_kind: Option<SectionKind>) -> Result<Block<'input>, Error>
         = eol()*
         // First check: if we're at a same-or-higher-level section, fail the entire block
         // This prevents section content from consuming sibling/parent sections as paragraphs
@@ -1385,6 +1402,10 @@ peg::parser! {
         // Block parsing for continuation context - lists inside continuations cannot consume
         // further continuations (those belong to the parent item that started the continuation)
         rule block_in_continuation(offset: usize, parent_section_level: Option<SectionLevel>) -> Result<Block<'input>, Error>
+        = enter_level(offset) matched:block_in_continuation_at_level(offset, parent_section_level) leave_level() { matched }
+        / leave_unmatched_level()
+
+        rule block_in_continuation_at_level(offset: usize, parent_section_level: Option<SectionLevel>) -> Result<Block<'input>, Error>
         = !trailing_block_metadata_match() start:position!()
         block_metadata:(bm:block_metadata(offset, parent_section_level) {?
             bm.map_err(|_| {
@@ -2361,6 +2382,10 @@ peg::parser! {
         /// parent_ordered_marker: the marker of an ancestor ordered list (if any), to prevent
         /// consuming sibling ordered markers that belong to a parent ordered list context
         rule unordered_list_item_nested_after_principal(offset: usize, block_metadata: &BlockParsingMetadata<'input>, current_marker: &'input str, parent_ordered_marker: Option<&'input str>) -> Option<Result<Block<'input>, Error>>
+        = enter_level(offset) matched:unordered_list_item_nested_after_principal_at_level(offset, block_metadata, current_marker, parent_ordered_marker) leave_level() { matched }
+        / leave_unmatched_level()
+
+        rule unordered_list_item_nested_after_principal_at_level(offset: usize, block_metadata: &BlockParsingMetadata<'input>, current_marker: &'input str, parent_ordered_marker: Option<&'input str>) -> Option<Result<Block<'input>, Error>>
         = eol() nested:(
             unordered_list_item_nested_content_with_metadata(offset, block_metadata, current_marker, parent_ordered_marker)
             / unordered_list_item_nested_content(offset, block_metadata, current_marker, parent_ordered_marker)
@@ -2634,6 +2659,10 @@ peg::parser! {
         /// parent_unordered_marker: the marker of an ancestor unordered list (if any), to prevent
         /// consuming sibling unordered markers that belong to a parent unordered list context
         rule ordered_list_item_nested_after_principal(offset: usize, block_metadata: &BlockParsingMetadata<'input>, current_marker: &'input str, parent_unordered_marker: Option<&'input str>) -> Option<Result<Block<'input>, Error>>
+        = enter_level(offset) matched:ordered_list_item_nested_after_principal_at_level(offset, block_metadata, current_marker, parent_unordered_marker) leave_level() { matched }
+        / leave_unmatched_level()
+
+        rule ordered_list_item_nested_after_principal_at_level(offset: usize, block_metadata: &BlockParsingMetadata<'input>, current_marker: &'input str, parent_unordered_marker: Option<&'input str>) -> Option<Result<Block<'input>, Error>>
         = eol() nested:(
             ordered_list_item_nested_content_with_metadata(offset, block_metadata, current_marker, parent_unordered_marker)
             / ordered_list_item_nested_content(offset, block_metadata, current_marker, parent_unordered_marker)
@@ -2835,6 +2864,10 @@ peg::parser! {
         // blocks. Metadata must be adjacent to the principal text; a blank line
         // before metadata starts a separate list.
         rule callout_list_nested(offset: usize, block_metadata: &BlockParsingMetadata<'input>) -> Result<Block<'input>, Error>
+        = enter_level(offset) matched:callout_list_nested_at_level(offset, block_metadata) leave_level() { matched }
+        / leave_unmatched_level()
+
+        rule callout_list_nested_at_level(offset: usize, block_metadata: &BlockParsingMetadata<'input>) -> Result<Block<'input>, Error>
         = eol() child:(
             &((attribute_or_anchor_line_match() eol()*)+ callout_child_marker(offset))
             start:position!()
@@ -3135,6 +3168,10 @@ peg::parser! {
         }
 
         rule description_list_attached_content(offset: usize, block_metadata: &BlockParsingMetadata<'input>) -> Result<Vec<Block<'input>>, Error>
+        = enter_level(offset) matched:description_list_attached_content_at_level(offset, block_metadata) leave_level() { matched }
+        / leave_unmatched_level()
+
+        rule description_list_attached_content_at_level(offset: usize, block_metadata: &BlockParsingMetadata<'input>) -> Result<Vec<Block<'input>>, Error>
         = eol() content:(
             // Explicit continuation - this uses +, allows any content including delimited
             // blocks

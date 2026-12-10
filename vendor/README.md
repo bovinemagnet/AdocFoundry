@@ -32,8 +32,16 @@ On a Mac, `typing_does_not_reopen_the_repository` failed 6 times in 25 on notify
 - three backticks in a row, with none to close them, are one backtick in single backticks. With a width of two there was less than nothing between the delimiters, and acdc panicked, so the page was shown as its source;
 - two backticks, `ab` and one backtick lost the `b`, with no warning.
 
-`vendor/acdc-parser` is acdc-parser 0.11.0 (MIT, its licence alongside, from the release's commit `80fb68d`) with one change, substituted through `[patch.crates-io]` in the workspace and in `fuzz/`:
+`vendor/acdc-parser` is acdc-parser 0.11.0 (MIT, its licence alongside, from the release's commit `80fb68d`) with two changes, substituted through `[patch.crates-io]` in the workspace and in `fuzz/`. The first is for those backticks:
 
 - `src/grammar/inline_preprocessor/peg.rs`: `monospace_pattern` returns the width of the delimiters it matched, and `monospace` uses it.
 
-The change is AdocFoundry's own; upstream's `main` had the same fault on 2026-12-10, reported as nlopes/acdc#569. `unpaired_backticks_in_a_block_with_attributes_are_kept` in `adoc-dom` holds the result to Asciidoctor's. Remove the patch once an acdc-parser release passes that test, and move to that release.
+The change is AdocFoundry's own; upstream's `main` had the same fault on 2026-12-10, reported as nlopes/acdc#569. `unpaired_backticks_in_a_block_with_attributes_are_kept` in `adoc-dom` holds the result to Asciidoctor's.
+
+The second limits nesting. acdc calls itself for each block in a block, list in a list, table cell and piece of marked, linked or footnoted text, with no limit. Each level takes 7 to 13 KB of stack in a release build, so a worker's 2 MB ran out at about 165 nested lists, or 85 lists and blocks in turn, and the 1 MB of a Windows program's main thread at half that. A stack overflow ends the process: nothing can catch it.
+
+- `src/grammar/state.rs`: `ParserState` counts the levels, for a whole page with its includes, and remembers where it first went past `MAX_NESTING`, which keeps a page under 1 MB. A block, list, link or footnote counts as two and marked text, which takes less, as one, so about 60 levels of the first are read, and the 200 marks in a row that `adoc-dom` allows. It has to remember, since the grammar recovers from many failures by leaving the content out.
+- `src/grammar/document/peg.rs` and `src/grammar/inlines/peg.rs`: the rules the grammar reaches itself through count a level around their content; `inline_processing.rs` and `inlines/text.rs` count links and footnotes as two.
+- `src/lib.rs`: a page that went past the limit is an error that names the line, and the file if it is an included one, whatever else the parse gave. `adoc-dom` then shows the page as its source.
+
+This one is AdocFoundry's own too; the overflow is reported as nlopes/acdc#570. Output is unchanged for every page within the limit. `a_page_nested_too_deeply_is_shown_as_source` in `adoc-dom` covers it. Remove the patch once an acdc-parser release passes both tests, and move to that release.
