@@ -1,5 +1,5 @@
 //! `AcdcParser`, the full parser behind the preview, export and visual editor: it returns for
-//! any text, on a thread with the stack the engine's workers have, and every block span in the
+//! any text, on a thread with room for what a worker's has (see [`STACK`]), and every block span in the
 //! page is a range of the page's text on character boundaries.
 //!
 //! `catch_unwind` in `adoc-dom` keeps a panic in acdc-parser from taking the app down, but not
@@ -16,13 +16,15 @@ use std::{path::Path, sync::Arc};
 use adoc_dom::{AcdcParser, DocumentParser, NoIncludes, ParseInput};
 use libfuzzer_sys::fuzz_target;
 
-/// The stack of a thread from `std::thread::spawn`, which the engine's workers parse on.
-const WORKER_STACK: usize = 2 * 1024 * 1024;
+/// More than the 2 MB of a thread from `std::thread::spawn`, which the engine's workers parse on,
+/// since AddressSanitizer's frames are several times larger. A run of 200 marks, the longest
+/// `adoc-dom` gives acdc-parser, takes under 1 MB in a release build and over 2 MB here.
+const STACK: usize = 16 * 1024 * 1024;
 
 fuzz_target!(|data: &[u8]| {
     let text = String::from_utf8_lossy(data).into_owned();
     std::thread::Builder::new()
-        .stack_size(WORKER_STACK)
+        .stack_size(STACK)
         .spawn(move || check(&text))
         .expect("a parsing thread")
         .join()
