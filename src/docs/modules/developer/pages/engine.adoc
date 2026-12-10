@@ -1516,6 +1516,10 @@ Only folders beneath the root holding the path count, as in the index's walk, so
 Ignored folders such as `node_modules` and `.git` are never watched.
 A new folder is watched when the re-index that its creation triggers enters it.
 
+The watcher is `notify` 9.0.0, patched in `vendor/notify` with upstream's fix for late macOS events after the first watch (notify-rs/notify#1120).
+Without it, FSEvents reported a change made just after the first watch late, so it looked like a change after the workspace had settled, and a test found the repository one time too many.
+The patch goes once a `notify` release after 9.0.0 carries the fix; `vendor/README.md` has the details.
+
 The `Watches` are shared, and the index worker locks them to add each watch.
 In `Folders` mode `Indexed` also carries the folders `entered`.
 When the engine applies a current-generation result, it unwatches every folder not in that set, such as one that was removed or is now ignored.

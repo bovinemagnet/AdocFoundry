@@ -16,3 +16,11 @@ Typst memoises its work through `comemo` 0.5.1, in process-wide caches. `adoc-pd
 - `src/accelerate.rs`: `evict` drops the accelerators instead of clearing them. The eviction already moves the offset past every live ID, so none could be reached again.
 
 comemo's own tests pass with both. After a 709-page book the memory still allocated fell from 4.5 GB to 60 MB, what parsing alone leaves. Remove the patch when a comemo release that Typst uses frees evicted memory, and update it with Typst's comemo version until then.
+
+## `notify`
+
+The engine's file watcher is `notify` 9.0.0. On macOS, 9.0.0 starts its first FSEvents stream from the current event ID rather than from now (upstream's #1033, so that a stream rebuilt for a new watch loses no events). FSEvents is then slow to report changes made just after the first watch: upstream measured a median of 136 ms on an idle machine and 356 ms on a busy one, against a few milliseconds before. The engine saw such a change after a workspace had settled, and CI's macOS tests counted one repository discovery too many (`typing_does_not_reopen_the_repository`) and once one audit build too many (`run_audit_builds_the_audit_then_builds_it_again`), most likely for the same reason.
+
+`vendor/notify` is notify 9.0.0 (CC0-1.0, its licence alongside) with upstream's fix applied unchanged to `src/fsevent.rs` (notify-rs/notify#1120, commit `ba202f0`), substituted through `[patch.crates-io]` in the workspace and in `fuzz/`. A stream with nothing to resume from starts from now again; one that replaces another still resumes from an event ID. Its tests are in `src/fsevent.rs` (`cargo test --lib --manifest-path vendor/notify/Cargo.toml fsevent`, on macOS).
+
+On a Mac, `typing_does_not_reopen_the_repository` failed 6 times in 25 on notify 9.0.0 and passed 58 times in 58 with the fix. The audit test did not fail locally on either. Remove the patch once a notify release after 9.0.0 carries the fix, and move to that release.
