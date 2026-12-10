@@ -24,3 +24,16 @@ The engine's file watcher is `notify` 9.0.0. On macOS, 9.0.0 starts its first FS
 `vendor/notify` is notify 9.0.0 (CC0-1.0, its licence alongside) with upstream's fix applied unchanged to `src/fsevent.rs` (notify-rs/notify#1120, commit `ba202f0`), substituted through `[patch.crates-io]` in the workspace and in `fuzz/`. A stream with nothing to resume from starts from now again; one that replaces another still resumes from an event ID. Its tests are in `src/fsevent.rs` (`cargo test --lib --manifest-path vendor/notify/Cargo.toml fsevent`, on macOS).
 
 On a Mac, `typing_does_not_reopen_the_repository` failed 6 times in 25 on notify 9.0.0 and passed 58 times in 58 with the fix. The audit test did not fail locally on either. Remove the patch once a notify release after 9.0.0 carries the fix, and move to that release.
+
+## `acdc-parser`
+
+`adoc-dom` parses pages with `acdc-parser` 0.11.0. Where a block substitutes attributes before quotes (`[subs=attributes]`) and its text holds a `{` or a `+`, acdc first looks for code in backticks, which it handles on its own. It took the width of the code's delimiters from the text: two if that began with two backticks, otherwise one. Code in single backticks may itself begin with a backtick, so it was sometimes wrong:
+
+- three backticks in a row, with none to close them, are one backtick in single backticks. With a width of two there was less than nothing between the delimiters, and acdc panicked, so the page was shown as its source;
+- two backticks, `ab` and one backtick lost the `b`, with no warning.
+
+`vendor/acdc-parser` is acdc-parser 0.11.0 (MIT, its licence alongside, from the release's commit `80fb68d`) with one change, substituted through `[patch.crates-io]` in the workspace and in `fuzz/`:
+
+- `src/grammar/inline_preprocessor/peg.rs`: `monospace_pattern` returns the width of the delimiters it matched, and `monospace` uses it.
+
+The change is AdocFoundry's own; upstream's `main` had the same fault on 2026-12-10. `unpaired_backticks_in_a_block_with_attributes_are_kept` in `adoc-dom` holds the result to Asciidoctor's. Remove the patch once an acdc-parser release passes that test, and move to that release.

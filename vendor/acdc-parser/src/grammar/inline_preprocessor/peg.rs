@@ -71,14 +71,15 @@ peg::parser! {
         // Check code boundaries before deferring attributes to the nested parse.
         // Earlier attributes still expand before the final code boundary is checked.
         rule monospace() -> String
-            = text:$monospace_pattern() {?
+            = start:position!() width:monospace_pattern() end:position!() {?
+                let input: &'input str = *state.input.borrow();
+                let text = &input[start..end];
                 tracing::debug!(input_len = text.len(), "monospace matched");
                 if state.defer_monospace {
                     state.advance(text);
                     return Ok(text.into());
                 }
 
-                let width = if text.starts_with("``") { 2 } else { 1 };
                 let inner = &text[width..text.len() - width];
                 let marker = &text[..width];
                 let end = state.get_offset() + text.len();
@@ -332,17 +333,19 @@ peg::parser! {
 
         rule kbd_macro_pattern() = "kbd:[" (!"]" [_])* "]"
 
-        rule monospace_pattern()
+        // The width of the delimiters, which the text alone does not tell: code in single
+        // backticks may itself start with a backtick.
+        rule monospace_pattern() -> usize
             = ({? (!state.defer_monospace).then_some(()).ok_or("attributes precede quotes") })
-              ("``" (!"``" [_])+ "``" / "`" [^('`' | ' ' | '\t' | '\n')] [^'`']* "`")
+              width:("``" (!"``" [_])+ "``" { 2 } / "`" [^('`' | ' ' | '\t' | '\n')] [^'`']* "`" { 1 }) { width }
             / (start:position!()
               {? (!state.input.borrow()[..start].trim_end_matches('`').ends_with('\\'))
                   .then_some(()).ok_or("escaped code delimiter") })
-              ("``" (!"``" [_])+ "``"
+              width:("``" (!"``" [_])+ "``" { 2 }
               / (start:position!() {? check_constrained_opening_boundary(start, state.input.borrow().as_bytes(), None, b'`')
                   .then_some(()).ok_or("code opening boundary") })
                 "`" ![' ' | '\t'..='\r'] [_]
-                (!monospace_close() [_])* monospace_close())
+                (!monospace_close() [_])* monospace_close() { 1 }) { width }
 
         // Skip invalid closing candidates so passthroughs stay inside the code
         // scope selected by the inline parser. Lookahead uses this same rule.

@@ -1204,3 +1204,32 @@ fn an_included_file_with_a_long_run_of_marks_is_not_read() {
         dom.warnings
     );
 }
+
+#[test]
+fn unpaired_backticks_in_a_block_with_attributes_are_kept() {
+    // Found by the `parse_dom` fuzz target. acdc-parser 0.11.0 took code quoted by one backtick
+    // for code quoted by two when it began with another: it panicked on a run of three, and cut
+    // a character from the rest. `vendor/acdc-parser` is patched; the text is Asciidoctor's.
+    for line in [
+        "``` {v}",
+        "```` {v}",
+        "``a` {v}",
+        "``ab` {v}",
+        "``abc` {v}",
+        "x ``ab`c` {v}",
+        "````x`` {v}",
+        "```x`` {v}",
+        "``x``` {v}",
+        "```` ab ` {v}",
+        "`{v}` ``x`",
+        // Pairs, which were read as they are written before the patch.
+        "``ab`` {v}",
+        "```ab``` {v}",
+        "```{v}```",
+        "```\ncurl {v}\n```",
+    ] {
+        let text = format!(":v: 1.2\n\n[subs=attributes]\n----\n{line}\n----\n");
+        let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+        assert_eq!(listings(&dom), [line.replace("{v}", "1.2")], "{line}");
+    }
+}
