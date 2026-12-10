@@ -187,8 +187,32 @@ fn original_offset(removed: &[usize], offset: usize, inclusive: bool) -> usize {
     offset + removed.partition_point(|&at| if inclusive { at <= offset } else { at < offset })
 }
 
+/// The longest run of one mark acdc is given. A run of 200 takes it under 1 MB of stack and one
+/// of 1,000 more than the 2 MB of a worker's; what it returns is nested as deep, for whatever
+/// draws or frees it.
+const MAX_MARKS: usize = 200;
+
+/// Why `text` cannot be parsed: a run of more than [`MAX_MARKS`] of a mark acdc nests in itself,
+/// two at a time. It recurses into each, and a stack overflow ends the process.
+fn too_many_marks(text: &str) -> Option<String> {
+    text.lines().zip(1..).find_map(|(line, number)| {
+        let run = line
+            .as_bytes()
+            .chunk_by(|a, b| a == b)
+            .find(|run| run.len() > MAX_MARKS && matches!(run[0], b'*' | b'`' | b'#'))?;
+        Some(format!(
+            "line {number} has {} `{}` in a row, more than the {MAX_MARKS} that can be read",
+            run.len(),
+            char::from(run[0])
+        ))
+    })
+}
+
 fn parse(input: &ParseInput<'_>) -> Dom {
     let page = input.path.to_path_buf();
+    if let Some(problem) = too_many_marks(input.text) {
+        return failed(&page, input.text, &problem);
+    }
     let base = page.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     // acdc joins targets onto an absolute base; resolvers are asked beside the page as it
     // was given, which may be relative.
@@ -220,6 +244,12 @@ fn parse(input: &ParseInput<'_>) -> Dom {
                         Some(tags) => select_tagged(&text, tags),
                         None => text,
                     };
+                    if let Some(problem) = too_many_marks(&text) {
+                        return Err(acdc::IncludeSourceError::new(
+                            acdc::IncludeSourceErrorKind::Unavailable,
+                            problem,
+                        ));
+                    }
                     let read = AsRead::new(&text);
                     let protected = for_acdc(&read.text);
                     if let Ok(mut map) = resolved.lock() {

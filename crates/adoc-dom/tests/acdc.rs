@@ -1146,3 +1146,61 @@ fn an_include_of_a_missing_file_keeps_its_span() {
         .collect();
     assert_eq!(covered, ["One.", "include::missing.adoc[]", "Two."]);
 }
+
+#[test]
+fn a_long_run_of_marks_is_shown_as_source() {
+    // Found by the `parse_dom` fuzz target. acdc-parser nests two marks of a run in the next
+    // two, so a long run overflowed the stack, which ends the app: no panic, nothing to catch.
+    for mark in ["*", "`", "#"] {
+        let run = mark.repeat(5000);
+        for text in [
+            format!("One.\n\nTwo {run}\n"),
+            format!("== Head {run}\n"),
+            format!("|===\n|a {run}\n|===\n"),
+            format!("[subs=quotes]\n----\nx {run}\n----\n"),
+        ] {
+            let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+            let shown = match &dom.blocks[..] {
+                [block] => match &block.kind {
+                    BlockKind::Unsupported { source, .. } => Some(source),
+                    _ => None,
+                },
+                _ => None,
+            };
+            assert_eq!(shown, Some(&text), "the page as it is written");
+            assert!(dom.warnings[0].message.contains(mark), "{:?}", dom.warnings);
+        }
+    }
+    // Runs of what does not nest are read however long.
+    let text = format!("a {}\n\n{}\n\nb\n", "-".repeat(5000), "_".repeat(300));
+    let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &text));
+    assert_eq!(dom.walk().len(), 3);
+}
+
+#[test]
+fn an_included_file_with_a_long_run_of_marks_is_not_read() {
+    struct Stars;
+    impl IncludeResolver for Stars {
+        fn read(&self, requested: &Path) -> Option<(PathBuf, String)> {
+            let text = format!("Read {}\n", "*".repeat(5000));
+            Some((requested.to_owned(), text))
+        }
+    }
+    let text = "One.\n\ninclude::a.adoc[]\n\nTwo.\n";
+    let mut input = ParseInput::new(Path::new("/page.adoc"), text);
+    input.includes = Arc::new(Stars);
+    let dom = AcdcParser.parse(&input);
+    let covered: Vec<&str> = dom
+        .walk()
+        .iter()
+        .map(|block| &text[block.meta.span.range.start..block.meta.span.range.end])
+        .collect();
+    assert_eq!(covered, ["One.", "include::a.adoc[]", "Two."]);
+    assert!(
+        dom.warnings
+            .iter()
+            .any(|warning| warning.span.as_ref().is_some_and(|span| span.line == 3)),
+        "{:?}",
+        dom.warnings
+    );
+}
