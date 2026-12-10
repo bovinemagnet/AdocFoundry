@@ -40,6 +40,7 @@ members = ["."]
 evalexpr = { path = "../vendor/evalexpr" }
 comemo = { path = "../vendor/comemo" }
 notify = { path = "../vendor/notify" }
+acdc-parser = { path = "../vendor/acdc-parser" }
 
 [profile.release]
 debug = 1

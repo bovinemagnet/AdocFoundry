@@ -211,4 +211,7 @@ comemo = { path = "vendor/comemo" }
 # notify 9.0.0's macOS watcher reports changes late, and ones made before it started, after its
 # first watch; upstream's fix is backported. See vendor/README.md.
 notify = { path = "vendor/notify" }
+# acdc-parser 0.11.0 panics on an unpaired run of backticks where attributes are substituted, or
+# changes it; see vendor/README.md.
+acdc-parser = { path = "vendor/acdc-parser" }
 

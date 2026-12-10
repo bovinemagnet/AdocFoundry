@@ -258,7 +258,7 @@ AdocFoundry/
     adoc-mcp                 L4  Phase 5: MCP server over stdio, and Streamable HTTP since Phase 6
     adoc-share               L4  collaboration's transport: framed TLS 1.3 between host and guests, invitations (DESIGN-AdocFoundry_Collaboration.md)
   grammars/                  tree-sitter-asciidoc, a git submodule on its master branch
-  vendor/                    evalexpr stand-in, patched comemo and notify (see vendor/README.md)
+  vendor/                    evalexpr stand-in, patched comemo, notify and acdc-parser (see vendor/README.md)
   xtask/                     layers, package, run, notices, bump
   packaging/                 icons, desktop entry, macOS bundle script, Flatpak manifest, smoke tests
   src/docs/                  the user and developer documentation, an Antora site

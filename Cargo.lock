@@ -111,8 +111,6 @@ dependencies = [
 [[package]]
 name = "acdc-parser"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75173e81aeaad7f2012a50da66b4be5b50ff47071d772b59a31b10b1948308e3"
 dependencies = [
  "bitflags 2.13.2",
  "bumpalo",
