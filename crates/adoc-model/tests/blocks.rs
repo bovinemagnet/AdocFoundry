@@ -4,7 +4,7 @@ use std::path::Path;
 
 use adoc_core::SourceRange;
 use adoc_dom::{AcdcParser, AdmonitionKind, DocumentParser, ListKind, ParseInput};
-use adoc_model::{apply_edits, invert, BlockType, Model, NewBlock, Step, StepError};
+use adoc_model::{apply_edits, invert, BlockType, MarkSet, Model, NewBlock, Step, StepError};
 
 fn build(text: &str) -> Model {
     let path = Path::new("page.adoc");
@@ -962,4 +962,58 @@ fn backspace_in_an_unclosed_admonition_keeps_its_label() {
         apply_edits(text, &edits),
         "[CAUTION]\n====\nMind it.\n\nNext.\nLast.\n"
     );
+}
+
+#[test]
+fn a_paragraph_of_other_white_space_is_edited_where_it_is() {
+    // Found by the `model_roundtrip` fuzz target. Only spaces and tabs make a line blank to the
+    // parser; the model took any white space to, so a line of a non-breaking space or a form
+    // feed was an empty paragraph at the end of the block before it or the start of the next,
+    // and text typed in it went there.
+    for blank in ["\u{a0}", "\u{c}", "\u{2003}", "\u{a0} \u{a0}"] {
+        for (before, after) in [
+            ("", "\n"),
+            ("", "\n\nText.\n"),
+            ("One.\n\n", "\n\nTwo.\n"),
+            ("== Head\n\n", "\n"),
+            ("== Head\n\n", "\n\nText.\n"),
+            ("== Head\n\n", "\n\n== Next\n"),
+            ("[.lead]\n", "\n\nText.\n"),
+            ("* a\n+\n", "\n"),
+            ("====\nOne.\n\n", "\n====\n"),
+        ] {
+            let text = format!("{before}{blank}{after}");
+            let at = before.len();
+            let model = build(&text);
+            let found: Vec<_> = model
+                .text_blocks()
+                .filter(|(_, _, block)| block.range == SourceRange::new(at, at + blank.len()))
+                .collect();
+            assert_eq!(found.len(), 1, "{text:?}");
+            assert!(found[0].1.is_editable(), "{text:?}");
+            assert!(
+                model
+                    .text_blocks()
+                    .all(|(_, _, block)| !block.range.is_empty()),
+                "{text:?}"
+            );
+            let (typed, caret) = apply(
+                &text,
+                Step::InsertText {
+                    at: at + blank.len(),
+                    text: "word".to_owned(),
+                    marks: MarkSet::EMPTY,
+                },
+            );
+            assert_eq!(typed, format!("{before}{blank}word{after}"));
+            assert_eq!(&typed[..caret], format!("{before}{blank}word"));
+        }
+    }
+}
+
+#[test]
+fn white_space_the_parser_keeps_ends_the_text() {
+    let text = "== Head\u{a0}\n\nText.\u{a0}\n";
+    assert_eq!(shown(text), ["Head\u{a0}", "Text.\u{a0}"]);
+    assert_eq!(shown("== Head \t\n\nText. \t\n"), ["Head", "Text."]);
 }

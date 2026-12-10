@@ -36,4 +36,4 @@ On a Mac, `typing_does_not_reopen_the_repository` failed 6 times in 25 on notify
 
 - `src/grammar/inline_preprocessor/peg.rs`: `monospace_pattern` returns the width of the delimiters it matched, and `monospace` uses it.
 
-The change is AdocFoundry's own; upstream's `main` had the same fault on 2026-12-10. `unpaired_backticks_in_a_block_with_attributes_are_kept` in `adoc-dom` holds the result to Asciidoctor's. Remove the patch once an acdc-parser release passes that test, and move to that release.
+The change is AdocFoundry's own; upstream's `main` had the same fault on 2026-12-10, reported as nlopes/acdc#569. `unpaired_backticks_in_a_block_with_attributes_are_kept` in `adoc-dom` holds the result to Asciidoctor's. Remove the patch once an acdc-parser release passes that test, and move to that release.
