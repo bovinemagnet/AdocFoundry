@@ -604,7 +604,7 @@ fn parse_input(
             }
         };
         state.emit_warnings();
-        result
+        state.nesting_error().map_or(result, Err)
     })
 }
 
@@ -679,7 +679,7 @@ pub fn parse_inline(input: &str, options: &Options<'_>) -> Result<ParseInlineRes
             }
         };
         state.emit_warnings();
-        result
+        state.nesting_error().map_or(result, Err)
     })
 }
 

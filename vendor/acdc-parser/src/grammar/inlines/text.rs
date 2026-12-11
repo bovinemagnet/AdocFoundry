@@ -96,16 +96,20 @@ pub(super) fn parse_footnote_content<'a>(
             substitutions: plan,
             ..BlockParsingMetadata::default()
         };
-        return process_inlines(
+        // A footnote's level counts as two; see `MAX_NESTING`.
+        state.nesting += 1;
+        let processed = process_inlines(
             state,
             &metadata,
             content.start,
             content.start + content.text.len(),
             state.inline_ctx.offset,
             content.text,
-        )
-        .map(|(nodes, _)| nodes)
-        .map_err(|_| "could not process footnote content");
+        );
+        state.nesting -= 1;
+        return processed
+            .map(|(nodes, _)| nodes)
+            .map_err(|_| "could not process footnote content");
     }
     let (source, ranges) = registration_source(state, content);
     let mut inline_ctx = state.inline_ctx;
