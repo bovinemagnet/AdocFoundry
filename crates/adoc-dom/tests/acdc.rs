@@ -1349,3 +1349,108 @@ fn unpaired_backticks_in_a_block_with_attributes_are_kept() {
         assert_eq!(listings(&dom), [line.replace("{v}", "1.2")], "{line}");
     }
 }
+
+/// The text of the page's last paragraph, the page having been read without a warning.
+fn last_paragraph(text: &str) -> String {
+    let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), text));
+    assert!(dom.warnings.is_empty(), "{text}: {:?}", dom.warnings);
+    dom.walk()
+        .into_iter()
+        .rev()
+        .find_map(|block| match &block.kind {
+            BlockKind::Paragraph { inlines } => Some(Inline::plain_text(inlines)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn an_escaped_passthrough_in_a_quote_is_read_by_the_character_before_it() {
+    // Found by the `parse_dom` fuzz target. For an escaped `++` acdc-parser 0.11.0 looks at the
+    // character before it to see whether single pluses still quote, but looked that up in the
+    // wrong place in a Markdown-style quote: it panicked inside a character of several bytes, and
+    // lost pluses elsewhere. `vendor/acdc-parser` is patched; the text is Asciidoctor's.
+    for (line, shown) in [
+        ("—\\++ ++", "—+ +"),
+        ("— \\++b++", "— +b+"),
+        ("é\\++ ++", "é++ ++"),
+        ("ab\\++ ++", "ab++ ++"),
+        ("a \\++ ++", "a + +"),
+        ("(\\+++b+++", "(++b++"),
+        ("\\++ ++", "+ +"),
+    ] {
+        for quote in ["> ", "> > ", "> One.\n> ", ""] {
+            let text = format!("Café.\n\n{quote}{line}\n");
+            let paragraph = last_paragraph(&text);
+            assert_eq!(
+                paragraph.trim_start_matches("One.").trim_start(),
+                shown,
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_escaped_passthrough_in_an_image_address_is_read_after_any_text() {
+    // The same look-up, which for an address was made at the start of the page.
+    let text = "123456é page.\n\nimage::https://e.com/a\\++b++.png[]\n";
+    let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), text));
+    assert!(!shown_as_source(&dom, text), "{:?}", dom.warnings);
+}
+
+#[test]
+fn an_attribute_in_a_quote_or_cell_is_read_beside_any_character() {
+    // Found by the `parse_dom` fuzz target. acdc-parser 0.11.0 took a reference's source from the
+    // page, at an offset that is short where characters were taken out of the text: the `> ` of a
+    // Markdown-style quote, the backslash of `\\|` in a cell. It panicked inside a character of
+    // several bytes. `vendor/acdc-parser` is patched.
+    for (line, shown) in [
+        ("“{v}”", "“1.2”"),
+        ("a – {v}", "a – 1.2"),
+        ("é{v} é {v}", "é1.2 é 1.2"),
+        ("é\\{v}", "é{v}"),
+        ("– `{v}`", "– 1.2"),
+        ("日{v}", "日1.2"),
+    ] {
+        for (before, after) in [
+            ("> ", ""),
+            ("> > ", ""),
+            ("> One.\n>\n> ", ""),
+            ("> é\n>\n> ", ""),
+            ("|===\n|\\| ", "\n|==="),
+            ("|===\na|\\| ", "\n|==="),
+            ("", ""),
+        ] {
+            let text = format!(":v: 1.2\n\n{before}{line}{after}\n");
+            let paragraph = last_paragraph(&text);
+            assert_eq!(paragraph.trim_start_matches("| "), shown, "{text}");
+        }
+    }
+}
+
+#[test]
+fn marks_round_an_attribute_are_kept_in_every_paragraph_of_a_quote() {
+    // The same offsets, rounded back to a whole character, put the attribute's value a byte or
+    // two from where it is, so the marks round it were shown as text.
+    for before in ["é", "aé", "日", "a日", "ab日", "日日", "😀", "ab😀"] {
+        for line in ["“_{v}_", "“*{v}*", "“#{v}#", "日_{v}_ b"] {
+            let dom = |text: &str| {
+                let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), text));
+                assert!(dom.warnings.is_empty(), "{text}: {:?}", dom.warnings);
+                dom
+            };
+            let marked = |dom: &Dom| {
+                dom.walk().into_iter().any(|block| match &block.kind {
+                    BlockKind::Paragraph { inlines } => inlines
+                        .iter()
+                        .any(|inline| !matches!(inline, Inline::Text(_))),
+                    _ => false,
+                })
+            };
+            let quote = format!(":v: é w\n\n> {before}\n>\n> {before}\n>\n> {line}.\n");
+            let plain = format!(":v: é w\n\n{before}\n\n{before}\n\n{line}.\n");
+            assert_eq!(marked(&dom(&quote)), marked(&dom(&plain)), "{quote}");
+        }
+    }
+}

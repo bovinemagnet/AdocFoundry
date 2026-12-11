@@ -137,6 +137,8 @@ pub(crate) fn preprocess_inline_content<'a>(
             location,
             ProcessedContent {
                 text: Cow::Borrowed(content),
+                source: content,
+                source_start: content_start + offset,
                 passthroughs: Vec::new(),
                 source_map: SourceMap::default(),
                 attribute_substitutions: crate::model::substitution::SubstitutionPlan::default(),
@@ -202,7 +204,7 @@ fn attribute_value_ranges(
 ) -> Vec<Range<usize>> {
     let mut ranges = processed
         .source_map
-        .attribute_value_ranges(location.absolute_start);
+        .attribute_value_ranges(processed.source_start);
     ranges.extend(parent.attribute_value_ranges.iter().filter_map(|range| {
         let start = range.start.max(location.absolute_start);
         let end = range.end.min(location.absolute_end.saturating_add(1));
@@ -273,7 +275,7 @@ fn parse_processed_inlines<'a>(
     }
     inline_peg_state.empty_attribute_offsets = processed
         .source_map
-        .empty_attribute_offsets(location.absolute_start);
+        .empty_attribute_offsets(processed.source_start);
     // Nested formatting reparses already-expanded text. Keep the removed
     // references so an inner quote can still have content at its original stage.
     inline_peg_state.empty_attribute_offsets.extend(
@@ -335,7 +337,7 @@ fn late_attribute_sources<'a>(
     location: &Location,
 ) -> Vec<(Range<usize>, &'a str)> {
     let mut sources = Vec::new();
-    let mut original = location.absolute_start;
+    let mut original = processed.source_start;
     let mut expanded = 0;
     for replacement in &processed.source_map.replacements {
         if replacement.absolute_start < original {
@@ -353,7 +355,8 @@ fn late_attribute_sources<'a>(
         if replacement.kind.is_attribute() || attribute_passthrough {
             sources.push((
                 expanded..expanded + replacement.byte_len,
-                &state.input[replacement.absolute_start..replacement.absolute_end],
+                &processed.source[replacement.absolute_start - processed.source_start
+                    ..replacement.absolute_end - processed.source_start],
             ));
         }
         expanded += replacement.byte_len;

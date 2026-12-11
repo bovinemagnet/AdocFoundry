@@ -187,8 +187,10 @@ impl<'a> InlinePreprocessorParserState<'a> {
         (subs_str, content, substitutions)
     }
 
+    /// `position` is where the escape is in `input`.
     fn expand_escaped_passthrough(
         &self,
+        position: usize,
         source: &'a str,
         document_attributes: &DocumentAttributes<'a>,
         extract_single_passthroughs: bool,
@@ -198,7 +200,7 @@ impl<'a> InlinePreprocessorParserState<'a> {
         // Escaping `++` or `+++` skips that match, but the remaining pluses still
         // enter the constrained single-plus passthrough pass.
         let expanded = if extract_single_passthroughs {
-            self.extract_single_passthroughs(source, source_start, document_attributes)
+            self.extract_single_passthroughs(position, source, source_start, document_attributes)
         } else {
             let mut output = String::with_capacity(source.len());
             self.append_unprotected_text(&mut output, source, source_start, document_attributes);
@@ -215,8 +217,11 @@ impl<'a> InlinePreprocessorParserState<'a> {
         expanded
     }
 
+    /// `position` is where the escape before `source` is in `input`. Offsets in the document
+    /// do not tell what comes before it: `full_input` is not always the text they count from.
     fn extract_single_passthroughs(
         &self,
+        position: usize,
         source: &'a str,
         source_start: usize,
         document_attributes: &DocumentAttributes<'a>,
@@ -228,9 +233,7 @@ impl<'a> InlinePreprocessorParserState<'a> {
         while let Some(relative_start) = source[search_from..].find('+') {
             let start = search_from + relative_start;
             let previous = if start == 0 {
-                self.full_input[..source_start.saturating_sub(1)]
-                    .chars()
-                    .next_back()
+                self.input.borrow()[..position].chars().next_back()
             } else {
                 source[..start].chars().next_back()
             };
@@ -438,6 +441,10 @@ impl<'a> InlinePreprocessorParserState<'a> {
 #[derive(Debug)]
 pub(crate) struct ProcessedContent<'a> {
     pub text: Cow<'a, str>,
+    /// The text before preprocessing, and the offset its first byte counts as. That is not
+    /// always where it is in the document: a Markdown-style quote's text has lost its `> `.
+    pub(crate) source: &'a str,
+    pub(crate) source_start: usize,
     pub passthroughs: Vec<Pass<'a>>,
     pub(crate) source_map: SourceMap,
     pub(crate) attribute_substitutions: crate::model::substitution::SubstitutionPlan,

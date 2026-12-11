@@ -212,6 +212,7 @@ comemo = { path = "vendor/comemo" }
 # first watch; upstream's fix is backported. See vendor/README.md.
 notify = { path = "vendor/notify" }
 # acdc-parser 0.11.0 panics on an unpaired run of backticks where attributes are substituted, or
-# changes it, and overflows the stack on deep nesting; see vendor/README.md.
+# changes it, overflows the stack on deep nesting, and panics on attribute references beside some
+# characters in Markdown-style quotes and table cells; see vendor/README.md.
 acdc-parser = { path = "vendor/acdc-parser" }
 
