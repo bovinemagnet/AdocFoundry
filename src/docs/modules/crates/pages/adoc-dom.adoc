@@ -77,7 +77,11 @@ On an unpaired run of three backticks it panicked, so the page was shown as its 
 The first change is one rule in `src/grammar/inline_preprocessor/peg.rs` (nlopes/acdc#569).
 The second limits nesting (nlopes/acdc#570): `acdc-parser` calls itself for each level of nesting (a block in a block, a list in a list, a table cell's blocks, a link's or footnote's text), using 7 to 13 KB of stack a level, so a page nested deep enough overflowed the stack and ended the process.
 The patched parser counts the levels (`MAX_NESTING` in `src/grammar/state.rs`, 120 for a whole page, where a block, list, link or footnote counts as two and marked text as one, so about 60 levels of blocks, lists, links or footnotes are read, and a run of 200 marks still is) and past that returns an error naming the line, so the page is shown as its source with a warning; an included file's nesting counts as the page's, and the message names the file.
-The patch goes once an `acdc-parser` release passes this crate's tests for both; `vendor/README.md` has the details.
+The third is where `acdc-parser` looks in the text of a Markdown-style quote or a table cell: it takes the `>` marks, or the backslash of an escaped `|`, out of the text but still reads the page at offsets counted without them.
+Version 0.11.0 so panicked on an attribute reference, or an escaped `pass:c[\++]`, near a character outside ASCII (for example a curly quotation mark before `pass:c[{product}]` in a quote), and the page was shown as its source.
+In a quote it could also drop pluses, or show the marks round an attribute as text, and a block image's address had the escaped `pass:c[\++]` fault too.
+The patched parser carries each text's own source and start (`source` and `source_start` on `ProcessedContent`, in `src/grammar/inline_preprocessor.rs`).
+The patch goes once an `acdc-parser` release passes this crate's tests for all three; `vendor/README.md` has the details.
 
 == Testing
 

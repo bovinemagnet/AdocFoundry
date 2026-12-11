@@ -26,6 +26,8 @@ peg::parser! {
                     .sort_by_key(|replacement| replacement.absolute_start);
                 ProcessedContent {
                     text: Cow::Owned(content),
+                    source: *state.input.borrow(),
+                    source_start: state.substring_start_offset.get(),
                     passthroughs: take(&mut *state.passthroughs.borrow_mut()),
                     source_map,
                     attribute_substitutions: crate::model::substitution::SubstitutionPlan::default(),
@@ -179,20 +181,20 @@ peg::parser! {
         rule check_macros() = {? state.macros_enabled.then_some(()).ok_or("macros disabled") }
 
         rule escaped_passthrough() -> String
-            = check_macros() expanded:("\\" source:$(pass_macro_pattern()) {
+            = check_macros() position:position!() expanded:("\\" source:$(pass_macro_pattern()) {
                 let start = state.get_offset();
-                let expanded = state.extract_single_passthroughs(source, start + 1, document_attributes);
+                let expanded = state.extract_single_passthroughs(position, source, start + 1, document_attributes);
                 state.current_offset.set(start + source.len() + 1);
                 format!("\\{expanded}")
             }
             / "\\" source:$("+++" (!"+++" [_])+ "+++") {
-                state.expand_escaped_passthrough(source, document_attributes, true)
+                state.expand_escaped_passthrough(position, source, document_attributes, true)
             }
             / "\\" source:$("++" (!"++" [_])+ "++") {
-                state.expand_escaped_passthrough(source, document_attributes, true)
+                state.expand_escaped_passthrough(position, source, document_attributes, true)
             }
             / "\\" source:single_plus_pattern(true) {
-                state.expand_escaped_passthrough(source, document_attributes, false)
+                state.expand_escaped_passthrough(position, source, document_attributes, false)
             }) { expanded }
 
         rule passthrough() -> String = quiet!{

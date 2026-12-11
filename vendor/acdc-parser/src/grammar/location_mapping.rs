@@ -734,7 +734,7 @@ fn raw_attribute_fragments<'a>(
     let raw_ranges = ctx
         .processed
         .source_map
-        .raw_attribute_ranges(ctx.base_location.absolute_start);
+        .raw_attribute_ranges(ctx.processed.source_start);
     if raw_ranges.is_empty() {
         return Ok(None);
     }

@@ -32,7 +32,7 @@ On a Mac, `typing_does_not_reopen_the_repository` failed 6 times in 25 on notify
 - three backticks in a row, with none to close them, are one backtick in single backticks. With a width of two there was less than nothing between the delimiters, and acdc panicked, so the page was shown as its source;
 - two backticks, `ab` and one backtick lost the `b`, with no warning.
 
-`vendor/acdc-parser` is acdc-parser 0.11.0 (MIT, its licence alongside, from the release's commit `80fb68d`) with two changes, substituted through `[patch.crates-io]` in the workspace and in `fuzz/`. The first is for those backticks:
+`vendor/acdc-parser` is acdc-parser 0.11.0 (MIT, its licence alongside, from the release's commit `80fb68d`) with three changes, substituted through `[patch.crates-io]` in the workspace and in `fuzz/`. The first is for those backticks:
 
 - `src/grammar/inline_preprocessor/peg.rs`: `monospace_pattern` returns the width of the delimiters it matched, and `monospace` uses it.
 
@@ -44,4 +44,18 @@ The second limits nesting. acdc calls itself for each block in a block, list in 
 - `src/grammar/document/peg.rs` and `src/grammar/inlines/peg.rs`: the rules the grammar reaches itself through count a level around their content; `inline_processing.rs` and `inlines/text.rs` count links and footnotes as two.
 - `src/lib.rs`: a page that went past the limit is an error that names the line, and the file if it is an included one, whatever else the parse gave. `adoc-dom` then shows the page as its source.
 
-This one is AdocFoundry's own too; the overflow is reported as nlopes/acdc#570. Output is unchanged for every page within the limit. `a_page_nested_too_deeply_is_shown_as_source` in `adoc-dom` covers it. Remove the patch once an acdc-parser release passes both tests, and move to that release.
+This one is AdocFoundry's own too; the overflow is reported as nlopes/acdc#570. Output is unchanged for every page within the limit. `a_page_nested_too_deeply_is_shown_as_source` in `adoc-dom` covers it.
+
+The third is where acdc looks in the text of a Markdown-style quote (`> `) or a table cell. It takes the `> `, or the backslash of `\|`, out before it reads the text, but goes on counting offsets as if that were still the page's, so they are short by what was taken out. It then read the page at those offsets:
+
+- for the source of an attribute reference, whose text it needs only for some `subs`, but always cut out. Beside a character of several bytes the cut could fall inside it, and acdc panicked, so the page was shown as its source: `> “{v}”`, `> a – {v}`;
+- for the character before an escaped `\++` or `\+++`, which decides whether single pluses still quote the text: the same panic (`> —\++ ++`), or pluses lost with no warning (`> ab\++ ++`). A block image's address had this too, its offsets counting from its own start.
+
+It also rounded the start of each text back to a whole character of the page, which put attribute values a byte or more from where they were, so that marks round one were shown as text.
+
+- `src/grammar/inline_preprocessor.rs` and its `peg.rs`: `ProcessedContent` carries the text it was made from and the offset that text's first byte counts as (`source`, `source_start`), and the rule for an escape gives its place in that text.
+- `src/grammar/inline_processing.rs` and `location_mapping.rs` read that text and count from that offset, not the page and the rounded start.
+
+This is AdocFoundry's own as well, and not reported upstream yet. The places blocks in such a quote are given are still short, as before. `an_attribute_in_a_quote_or_cell_is_read_beside_any_character`, `marks_round_an_attribute_are_kept_in_every_paragraph_of_a_quote`, `an_escaped_passthrough_in_a_quote_is_read_by_the_character_before_it` and `an_escaped_passthrough_in_an_image_address_is_read_after_any_text` in `adoc-dom` cover it.
+
+Remove the patch once an acdc-parser release passes the tests for all three, and move to that release.
