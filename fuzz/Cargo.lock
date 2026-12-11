@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -47,7 +47,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "adoc-antora"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "globset",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-audit"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-antora",
  "adoc-core",
@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-collab"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "serde",
@@ -79,11 +79,11 @@ dependencies = [
 
 [[package]]
 name = "adoc-core"
-version = "0.17.2"
+version = "0.17.3"
 
 [[package]]
 name = "adoc-diagrams"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "merman",
  "rustix 1.1.6",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-docbook"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "adoc-dom",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-dom"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "acdc-parser",
  "adoc-core",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-ebook"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "adoc-dom",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-engine"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-antora",
  "adoc-audit",
@@ -152,7 +152,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-epub"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "adoc-ebook",
@@ -163,11 +163,11 @@ dependencies = [
 
 [[package]]
 name = "adoc-graph"
-version = "0.17.2"
+version = "0.17.3"
 
 [[package]]
 name = "adoc-impact"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-antora",
  "adoc-core",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-index"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "adoc-parser",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-kindle"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-ebook",
  "sha1_smol",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-lang"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-antora",
  "adoc-core",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-math"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "asciimath-parser",
  "mitex",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-model"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "adoc-dom",
@@ -226,14 +226,14 @@ dependencies = [
 
 [[package]]
 name = "adoc-parser"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
 ]
 
 [[package]]
 name = "adoc-pdf"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "adoc-math",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-render"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "adoc-dom",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-spell"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "spellbook",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "adoc-theme"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "adoc-core",
  "regex",
@@ -2852,9 +2852,9 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]

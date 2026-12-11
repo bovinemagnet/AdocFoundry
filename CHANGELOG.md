@@ -27,6 +27,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ### Security
 
 - serde_json is 1.0.157, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659, and serde is 1.0.230, since 1.0.229 was yanked.
+- owned_ttf_parser, which reads fonts for diagrams, is 0.25.3, and ab_glyph 0.2.33 to go with it. owned_ttf_parser 0.25.1 was yanked, since a program using it could read a font's memory after it was freed; AdocFoundry did not use it in that way.
 
 ## 0.17.2 — 2026-12-03
 
