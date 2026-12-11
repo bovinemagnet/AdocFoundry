@@ -70,5 +70,5 @@ modules:
     sources:
       - type: git
         url: https://github.com/bovinemagnet/AdocFoundry.git
-        tag: v0.17.2
+        tag: v0.17.3
       - cargo-sources.json
