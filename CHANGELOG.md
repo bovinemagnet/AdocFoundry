@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- A bare URL followed by a run of `(` with no `)` to close them, as in `http://example.com/x((((`, made the parser take twice as long for each one, so a page with a few dozen never finished in the preview, the visual editor or an export. The URL's path is now read in one pass. `vendor/acdc-parser` has upstream's fix (nlopes/acdc#581) until an acdc-parser release carries it.
+
 ## 0.17.3 — 2026-12-11
 
 ### Changed

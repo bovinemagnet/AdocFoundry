@@ -32,7 +32,7 @@ On a Mac, `typing_does_not_reopen_the_repository` failed 6 times in 25 on notify
 - three backticks in a row, with none to close them, are one backtick in single backticks. With a width of two there was less than nothing between the delimiters, and acdc panicked, so the page was shown as its source;
 - two backticks, `ab` and one backtick lost the `b`, with no warning.
 
-`vendor/acdc-parser` is acdc-parser 0.11.0 (MIT, its licence alongside, from the release's commit `80fb68d`) with three changes, substituted through `[patch.crates-io]` in the workspace and in `fuzz/`. The first is for those backticks:
+`vendor/acdc-parser` is acdc-parser 0.11.0 (MIT, its licence alongside, from the release's commit `80fb68d`) with four changes, substituted through `[patch.crates-io]` in the workspace and in `fuzz/`. The first is for those backticks:
 
 - `src/grammar/inline_preprocessor/peg.rs`: `monospace_pattern` returns the width of the delimiters it matched, and `monospace` uses it.
 
@@ -58,4 +58,11 @@ It also rounded the start of each text back to a whole character of the page, wh
 
 This is AdocFoundry's own as well, and not reported upstream yet. The places blocks in such a quote are given are still short, as before. `an_attribute_in_a_quote_or_cell_is_read_beside_any_character`, `marks_round_an_attribute_are_kept_in_every_paragraph_of_a_quote`, `an_escaped_passthrough_in_a_quote_is_read_by_the_character_before_it` and `an_escaped_passthrough_in_an_image_address_is_read_after_any_text` in `adoc-dom` cover it.
 
-Remove the patch once an acdc-parser release passes the tests for all three, and move to that release.
+The fourth is the path of a bare URL (an autolink such as `http://example.com/x`). Each `(` in it could open a nested group or stand alone, and with no `)` to close them acdc tried both readings at every one, so the time doubled with each `(`: about 30 after a URL took minutes, and the preview, visual editor or export of the page never finished. Each nested group also took a level of the stack. The fuzzer's `parse_dom` target found it as a timeout.
+
+- `src/grammar/inlines/bare_urls.rs`: `bare_url_path_end` scans the rest of the path once, counting the `(` still open, so a `)` stays in the URL only when it closes an earlier `(`, as before.
+- `src/grammar/inlines/peg.rs`: `bare_url_path` calls it through a custom rule, in place of `bare_url_paren_group` and the rules only it used. The document grammar's copy of the old rules, which nothing calls, is left as it was.
+
+This one is upstream's, not AdocFoundry's: nlopes/acdc#581, merged on 2026-12-12 after 0.11.0 and not yet released, backported without its unit tests and with a comment saying where it came from. `a_bare_url_before_unclosed_parentheses_is_read_at_once` and `a_bare_url_keeps_only_the_parentheses_it_opens` in `adoc-dom` cover it, the second holding the URLs' ends to what 0.11.0 gave.
+
+Remove the patch once an acdc-parser release passes the tests for all four, and move to that release.
