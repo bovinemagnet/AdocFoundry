@@ -81,7 +81,13 @@ The third is where `acdc-parser` looks in the text of a Markdown-style quote or 
 Version 0.11.0 so panicked on an attribute reference, or an escaped `pass:c[\++]`, near a character outside ASCII (for example a curly quotation mark before `pass:c[{product}]` in a quote), and the page was shown as its source.
 In a quote it could also drop pluses, or show the marks round an attribute as text, and a block image's address had the escaped `pass:c[\++]` fault too.
 The patched parser carries each text's own source and start (`source` and `source_start` on `ProcessedContent`, in `src/grammar/inline_preprocessor.rs`).
-The patch goes once an `acdc-parser` release passes this crate's tests for all three; `vendor/README.md` has the details.
+The fourth is how `acdc-parser` reads a bare URL (an autolink such as `+http://example.com/x+`) followed by `(` characters with no `)` to close them.
+Version 0.11.0 tried two readings of each `(`, the start of a nested group or a literal `(`, so the time doubled with each one: about 30 took minutes, and the preview, visual editor or export of such a page never finished.
+Each nested group also took a level of the stack.
+The fuzzer's `parse_dom` target found it as a timeout.
+The patched parser scans the URL's path once with a count of open parentheses (`bare_url_path_end` in `src/grammar/inlines/bare_urls.rs`), and a `)` stays in the URL only when it closes an earlier `(`, as before.
+It is upstream's fix (nlopes/acdc#581), merged after 0.11.0 and not yet released, backported.
+The patch goes once an `acdc-parser` release passes this crate's tests for all four;`vendor/README.md` has the details.
 
 == Testing
 

@@ -1454,3 +1454,83 @@ fn marks_round_an_attribute_are_kept_in_every_paragraph_of_a_quote() {
         }
     }
 }
+
+/// The targets of the bare URLs in the page's paragraphs, parsed on a thread with a worker's
+/// stack, or a failure once `deadline` has passed with the parse still running.
+fn bare_url_targets(text: &str, deadline: std::time::Duration) -> Vec<String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let owned = text.to_owned();
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || {
+            let dom = AcdcParser.parse(&ParseInput::new(Path::new("/page.adoc"), &owned));
+            let targets: Vec<String> = dom
+                .walk()
+                .into_iter()
+                .filter_map(|block| match &block.kind {
+                    BlockKind::Paragraph { inlines } => Some(inlines.clone()),
+                    _ => None,
+                })
+                .flatten()
+                .filter_map(|inline| match inline {
+                    Inline::Link { target, .. } => Some(target),
+                    _ => None,
+                })
+                .collect();
+            let _ = sender.send(targets);
+        })
+        .expect("a thread");
+    receiver
+        .recv_timeout(deadline)
+        .unwrap_or_else(|_| panic!("still parsing after {deadline:?}: {:.40}…", text))
+}
+
+#[test]
+fn a_bare_url_before_unclosed_parentheses_is_read_at_once() {
+    // Each `(` could open a group or stand alone, and with none closed acdc-parser tried both at
+    // every one: twice the time for each `(`, so 30 of them took minutes (the fuzzer's
+    // `parse_dom` timeout). Each group also took a level of the stack.
+    let deadline = std::time::Duration::from_secs(10);
+    for count in [40, 100, 100_000] {
+        let parentheses = "(".repeat(count);
+        let text = format!("a http://x{parentheses}\n");
+        assert_eq!(
+            bare_url_targets(&text, deadline),
+            [format!("http://x{parentheses}")],
+            "{count} parentheses"
+        );
+    }
+    let text = format!(
+        "With a https://example.com/in-ce{}ll[link in a cell].\n",
+        "(".repeat(80)
+    );
+    assert_eq!(bare_url_targets(&text, deadline).len(), 1);
+}
+
+#[test]
+fn a_bare_url_keeps_only_the_parentheses_it_opens() {
+    let deadline = std::time::Duration::from_secs(10);
+    for (text, target) in [
+        (
+            "see http://e.org/wiki/Foo_(bar_(baz)) now",
+            "http://e.org/wiki/Foo_(bar_(baz))",
+        ),
+        ("(see http://e.org) now", "http://e.org"),
+        ("(see http://e.org/a(b)) now", "http://e.org/a(b)"),
+        ("at http://e.org/a(b)c) d", "http://e.org/a(b)c"),
+        ("at http://e.org/a((b) c", "http://e.org/a((b)"),
+        ("at http://e.org/a(b(c d", "http://e.org/a(b(c"),
+        ("at http://e.org/a(b.) c", "http://e.org/a(b.)"),
+        ("at http://e.org/a(b. c", "http://e.org/a(b"),
+        ("at http://e.org. Then", "http://e.org"),
+        ("at http://e.org/a.b, c", "http://e.org/a.b"),
+        ("at http://e.org/a.). c", "http://e.org/a"),
+        ("at http://e.org/a(.(b)) c", "http://e.org/a(.(b))"),
+    ] {
+        assert_eq!(
+            bare_url_targets(&format!("{text}\n"), deadline),
+            [target],
+            "{text}"
+        );
+    }
+}
