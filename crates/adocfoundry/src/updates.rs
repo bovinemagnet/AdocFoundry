@@ -148,18 +148,12 @@ fn running_install() -> Install {
 }
 
 /// The notice for `release`: **Update…** where the app can update itself from a release that
-/// publishes checksums, else its release notes a click away.
+/// publishes its package and checksums, else its release notes a click away.
 fn announce(app: &Entity<AppState>, release: &Release, window: &mut Window, cx: &mut App) {
     let install = running_install();
-    let updatable = matches!(install, Install::MacApp | Install::WindowsMsi)
-        && release
-            .assets
-            .iter()
-            .any(|asset| asset.name == engine_updates::SUMS);
-    let mut message = format!("AdocFoundry {} is available.", release.version);
-    if install == Install::AppImage {
-        message.push_str(" AppImageUpdate can update this AppImage.");
-    }
+    let arch = std::env::consts::ARCH;
+    let updatable = engine_updates::updatable(release, install, arch);
+    let message = notice(release, install, arch);
     let page = release.page.clone();
     let app = app.clone();
     let release = release.clone();
@@ -184,6 +178,24 @@ fn announce(app: &Entity<AppState>, release: &Release, window: &mut Window, cx: 
             }),
         cx,
     );
+}
+
+/// Why an Intel Mac is not offered a release built for Apple silicon alone (#494).
+const NOT_FOR_THIS_MAC: &str = "this release runs only on Macs with Apple silicon";
+
+/// The words of the notice for `release` to an `install` on `arch`.
+fn notice(release: &Release, install: Install, arch: &str) -> String {
+    let mut message = format!("AdocFoundry {} is available.", release.version);
+    if !engine_updates::runs_here(release, install, arch) {
+        message = format!(
+            "AdocFoundry {} runs only on Macs with Apple silicon, so this Mac stays on this \
+             version.",
+            release.version
+        );
+    } else if install == Install::AppImage {
+        message.push_str(" AppImageUpdate can update this AppImage.");
+    }
+    message
 }
 
 /// Asks before updating: the app downloads and checks the release, quits as File › Quit does
@@ -290,6 +302,7 @@ pub fn system_prepare() -> Prepare {
             sums.as_deref(),
         ) {
             UpdatePlan::InPlace { asset, checksum } => stage(&asset, &checksum),
+            UpdatePlan::NotForThisMachine { .. } => Err(NOT_FOR_THIS_MAC.to_owned()),
             UpdatePlan::AppImage { .. } | UpdatePlan::Notify { .. } => {
                 Err("this release has no package this installation can update from".to_owned())
             }
@@ -694,6 +707,40 @@ fn finish_windows_script(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release(names: &[&str]) -> Release {
+        Release {
+            version: engine_updates::Version::parse("0.3.0").unwrap(),
+            tag: "v0.3.0".to_owned(),
+            page: "https://example.org/v0.3.0".to_owned(),
+            assets: names
+                .iter()
+                .map(|name| Asset {
+                    name: (*name).to_owned(),
+                    url: format!("https://example.org/{name}"),
+                    size: 1,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn an_intel_mac_is_told_why_it_is_not_updated() {
+        let arm64 = release(&["AdocFoundry-0.3.0-macos-arm64.dmg", engine_updates::SUMS]);
+        assert_eq!(
+            notice(&arm64, Install::MacApp, "x86_64"),
+            "AdocFoundry 0.3.0 runs only on Macs with Apple silicon, so this Mac stays on this \
+             version."
+        );
+        assert_eq!(
+            notice(&arm64, Install::MacApp, "aarch64"),
+            "AdocFoundry 0.3.0 is available."
+        );
+        assert_eq!(
+            notice(&arm64, Install::AppImage, "x86_64"),
+            "AdocFoundry 0.3.0 is available. AppImageUpdate can update this AppImage."
+        );
+    }
 
     #[test]
     fn powershell_literals_escape_quotes() {

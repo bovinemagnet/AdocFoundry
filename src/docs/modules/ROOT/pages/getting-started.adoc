@@ -154,14 +154,17 @@ See xref:settings.adoc[Settings].
 
 ==== Installing an update
 
-*Update…* appears when the app was installed from the DMG (an app bundle on macOS) or the MSI (under `Program Files` on Windows), and the release publishes `SHA256SUMS`.
+*Update…* appears when the app was installed from the DMG (an app bundle on macOS) or the MSI (under `Program Files` on Windows), and the release publishes this installation's package as well as `SHA256SUMS`.
 It asks first, in a dialog with *Release notes* and *Update*.
 Once the package is downloaded and checked, AdocFoundry quits as *File › Quit* does, asking first about unsaved changes.
 Nothing is installed until you answer.
 *Cancel* keeps AdocFoundry open and discards the downloaded update; run *Update…* again to install it.
 
 macOS::
-AdocFoundry downloads the universal DMG with the system's `curl` and checks it against the release's `SHA256SUMS`.
+On an Apple silicon Mac, AdocFoundry downloads the arm64 DMG, or the universal DMG of a release that published one.
+On an Intel Mac it downloads the universal DMG.
+When a release publishes an arm64 DMG and no universal one, an Intel Mac is not offered *Update…*, and the notice says the release runs only on Macs with Apple silicon, so the Mac stays on its version.
+It downloads the DMG with the system's `curl` and checks it against the release's `SHA256SUMS`.
 It mounts the DMG read-only and checks the new app with `codesign --verify --strict --deep` and Gatekeeper (`spctl`), and that its Team ID is that of the running app.
 It then copies the new app beside the running one.
 Only as AdocFoundry quits are the two swapped, and the new app is opened once the old one has exited.

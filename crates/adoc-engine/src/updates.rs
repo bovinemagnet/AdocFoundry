@@ -345,6 +345,8 @@ pub enum UpdatePlan {
     AppImage { page: String },
     /// Point to the release page.
     Notify { page: String },
+    /// Point to the release page: the release has no build this machine can run.
+    NotForThisMachine { page: String },
 }
 
 /// The SHA-256 that `sums` (a `SHA256SUMS` file) gives for `name`.
@@ -359,14 +361,48 @@ pub fn checksum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-/// The package that updates an `install` on `arch` (`std::env::consts::ARCH`), as the release
-/// workflow names them.
-fn package_name(install: Install, version: &Version, arch: &str) -> Option<String> {
+/// The packages that update an `install` on `arch` (`std::env::consts::ARCH`), as the release
+/// workflow names them, in the order to prefer them. The macOS app takes the DMG built for
+/// Apple silicon alone (#494) on an Apple silicon Mac, else the universal DMG that earlier
+/// releases published.
+fn package_names(install: Install, version: &Version, arch: &str) -> Vec<String> {
     match install {
-        Install::MacApp => Some(format!("AdocFoundry-{version}-macos-universal.dmg")),
-        Install::WindowsMsi => Some(format!("adocfoundry-{version}-{arch}.msi")),
-        Install::AppImage | Install::Other => None,
+        Install::MacApp if arch == "aarch64" => vec![
+            format!("AdocFoundry-{version}-macos-arm64.dmg"),
+            format!("AdocFoundry-{version}-macos-universal.dmg"),
+        ],
+        Install::MacApp => vec![format!("AdocFoundry-{version}-macos-universal.dmg")],
+        Install::WindowsMsi => vec![format!("adocfoundry-{version}-{arch}.msi")],
+        Install::AppImage | Install::Other => Vec::new(),
     }
+}
+
+/// The package of `release` that updates an `install` on `arch`, if it publishes one.
+fn package<'a>(release: &'a Release, install: Install, arch: &str) -> Option<&'a Asset> {
+    package_names(install, &release.version, arch)
+        .into_iter()
+        .find_map(|name| release.assets.iter().find(|asset| asset.name == name))
+}
+
+/// Whether `release` has a build an `install` on `arch` can run. Only the macOS app on an
+/// Intel Mac can be left without one: a release with a DMG for Apple silicon and no universal
+/// DMG (#494). A release with neither says nothing either way.
+#[must_use]
+pub fn runs_here(release: &Release, install: Install, arch: &str) -> bool {
+    let has = |name: String| release.assets.iter().any(|asset| asset.name == name);
+    let version = &release.version;
+    install != Install::MacApp
+        || arch == "aarch64"
+        || has(format!("AdocFoundry-{version}-macos-universal.dmg"))
+        || !has(format!("AdocFoundry-{version}-macos-arm64.dmg"))
+}
+
+/// Whether an `install` on `arch` can update itself from `release`: it publishes this
+/// installation's package and the checksums to check it with.
+#[must_use]
+pub fn updatable(release: &Release, install: Install, arch: &str) -> bool {
+    package(release, install, arch).is_some()
+        && release.assets.iter().any(|asset| asset.name == SUMS)
 }
 
 /// What to do about `release` for an `install` on `arch`, given the release's `SHA256SUMS`
@@ -377,9 +413,11 @@ pub fn plan(release: &Release, install: Install, arch: &str, sums: Option<&str>)
     if install == Install::AppImage {
         return UpdatePlan::AppImage { page };
     }
-    let in_place = package_name(install, &release.version, arch).and_then(|name| {
-        let asset = release.assets.iter().find(|asset| asset.name == name)?;
-        let checksum = checksum_for(sums?, &name)?;
+    if !runs_here(release, install, arch) {
+        return UpdatePlan::NotForThisMachine { page };
+    }
+    let in_place = package(release, install, arch).and_then(|asset| {
+        let checksum = checksum_for(sums?, &asset.name)?;
         Some(UpdatePlan::InPlace {
             asset: asset.clone(),
             checksum,
@@ -644,6 +682,94 @@ mod tests {
                 page: release.page.clone()
             }
         );
+    }
+
+    #[test]
+    fn the_mac_app_takes_the_arm64_dmg_or_the_universal_one() {
+        const ARM64: &str = "AdocFoundry-0.3.0-macos-arm64.dmg";
+        const UNIVERSAL: &str = "AdocFoundry-0.3.0-macos-universal.dmg";
+        let sums = format!("{HASH}  {ARM64}\n{HASH}  {UNIVERSAL}\n");
+        let chosen = |names: &[&str], arch| match plan(
+            &release_with(names),
+            Install::MacApp,
+            arch,
+            Some(&sums),
+        ) {
+            UpdatePlan::InPlace { asset, .. } => asset.name,
+            other => panic!("{other:?}"),
+        };
+        // Releases built for Apple silicon alone publish an arm64 DMG (#494).
+        assert_eq!(chosen(&[ARM64, SUMS], "aarch64"), ARM64);
+        // Releases before them published a universal DMG, which runs on either.
+        assert_eq!(chosen(&[UNIVERSAL, SUMS], "aarch64"), UNIVERSAL);
+        assert_eq!(chosen(&[UNIVERSAL, SUMS], "x86_64"), UNIVERSAL);
+        assert_eq!(chosen(&[UNIVERSAL, ARM64, SUMS], "aarch64"), ARM64);
+        assert_eq!(chosen(&[UNIVERSAL, ARM64, SUMS], "x86_64"), UNIVERSAL);
+    }
+
+    #[test]
+    fn an_intel_mac_is_not_offered_an_apple_silicon_only_release() {
+        let release = release_with(&["AdocFoundry-0.3.0-macos-arm64.dmg", SUMS]);
+        let sums = format!("{HASH}  AdocFoundry-0.3.0-macos-arm64.dmg\n");
+        assert!(!runs_here(&release, Install::MacApp, "x86_64"));
+        assert!(!updatable(&release, Install::MacApp, "x86_64"));
+        assert_eq!(
+            plan(&release, Install::MacApp, "x86_64", Some(&sums)),
+            UpdatePlan::NotForThisMachine {
+                page: release.page.clone()
+            }
+        );
+        assert!(runs_here(&release, Install::MacApp, "aarch64"));
+        assert!(updatable(&release, Install::MacApp, "aarch64"));
+
+        // A release with a universal DMG, or with no DMG at all, says nothing of the Mac.
+        let universal = release_with(&["AdocFoundry-0.3.0-macos-universal.dmg", SUMS]);
+        assert!(runs_here(&universal, Install::MacApp, "x86_64"));
+        let none = release_with(&[SUMS]);
+        assert!(runs_here(&none, Install::MacApp, "x86_64"));
+        // Nor of any other installation.
+        for install in [Install::WindowsMsi, Install::AppImage, Install::Other] {
+            assert!(runs_here(&release, install, "x86_64"), "{install:?}");
+        }
+    }
+
+    #[test]
+    fn updatable_needs_the_package_and_its_checksums() {
+        let mac = "AdocFoundry-0.3.0-macos-arm64.dmg";
+        let msi = "adocfoundry-0.3.0-x86_64.msi";
+        assert!(updatable(
+            &release_with(&[mac, SUMS]),
+            Install::MacApp,
+            "aarch64"
+        ));
+        assert!(updatable(
+            &release_with(&[msi, SUMS]),
+            Install::WindowsMsi,
+            "x86_64"
+        ));
+        // No checksums, or no package for this installation: the notes alone.
+        assert!(!updatable(
+            &release_with(&[mac]),
+            Install::MacApp,
+            "aarch64"
+        ));
+        assert!(!updatable(
+            &release_with(&[msi, SUMS]),
+            Install::MacApp,
+            "aarch64"
+        ));
+        assert!(!updatable(
+            &release_with(&[msi, SUMS]),
+            Install::WindowsMsi,
+            "aarch64"
+        ));
+        for install in [Install::AppImage, Install::Other] {
+            assert!(!updatable(
+                &release_with(&[mac, msi, SUMS]),
+                install,
+                "x86_64"
+            ));
+        }
     }
 
     #[test]

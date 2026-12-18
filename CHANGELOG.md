@@ -4,6 +4,10 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ## Unreleased
 
+### Changed
+
+- Ready for macOS releases built for Apple silicon alone (#494). *Update…* takes the arm64 DMG they will publish, and still the universal DMG of releases before them. On an Intel Mac, a release with no universal DMG is announced with the reason it is not offered, instead of an *Update…* that would fail. *Update…* is now offered only when the release publishes this installation's package as well as its checksums.
+
 ### Fixed
 
 - A bare URL followed by a run of `(` with no `)` to close them, as in `http://example.com/x((((`, made the parser take twice as long for each one, so a page with a few dozen never finished in the preview, the visual editor or an export. The URL's path is now read in one pass. `vendor/acdc-parser` has upstream's fix (nlopes/acdc#581) until an acdc-parser release carries it.
