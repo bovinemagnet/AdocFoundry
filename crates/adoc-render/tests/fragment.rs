@@ -137,6 +137,87 @@ fn included_code_copies_exactly_the_lines_selected() {
     );
 }
 
+/// The text and callouts of the page's one code block.
+fn code_of(view: &ViewTree) -> (String, Vec<adoc_dom::Callout>) {
+    let mut found = Vec::new();
+    view.each_block(&mut |block| {
+        if let ViewKind::Code { text, callouts, .. } = &block.kind {
+            found.push((text.clone(), callouts.clone()));
+        }
+    });
+    assert_eq!(found.len(), 1, "one code block");
+    found.remove(0)
+}
+
+#[test]
+fn included_code_is_copied_with_its_callouts() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("query.sql"),
+        "SELECT a; -- <1>\nSELECT b;\nSELECT c; -- <2>\n",
+    )
+    .unwrap();
+    let text = "Above.\n\n[source,sql]\n----\ninclude::query.sql[]\n----\n\
+                <1> The first.\n<2> The second.\n";
+    let view = view_at(&folder.path().join("page.adoc"), text);
+    assert_eq!(
+        cut(&view, "Above.", "The second.").to_plain(),
+        "Above.\n\nSELECT a; <1>\nSELECT b;\nSELECT c; <2>\n\n<1> The first.\n<2> The second."
+    );
+    // The Copy button's code runs: no callouts, nor the comment markers before them.
+    let (code, callouts) = code_of(&view);
+    assert_eq!(
+        runnable_code(&code, &callouts),
+        "SELECT a;\nSELECT b;\nSELECT c;"
+    );
+    // As AsciiDoc, the included lines and their callouts, which read as the page did.
+    let asciidoc = cut(&view, "Above.", "The second.").to_asciidoc(&no_source);
+    assert!(!asciidoc.contains("include::"), "{asciidoc}");
+    assert_eq!(
+        all(&self::view(&asciidoc)).to_plain(),
+        all(&view).to_plain(),
+        "{asciidoc}"
+    );
+}
+
+#[test]
+fn code_with_conditionals_and_escaped_directives_is_copied_as_shown() {
+    let text = "= Page\n:shown:\n\nAbove.\n\n----\nfirst\nifdef::shown[]\nkept\nendif::[]\n\
+                ifdef::hidden[]\ndropped\nendif::[]\n\\include::other.txt[]\n\\ifdef::shown[]\n\
+                last\n----\n\nBelow.\n";
+    let view = view(text);
+    let shown = "first\nkept\ninclude::other.txt[]\nifdef::shown[]\nlast";
+    assert_eq!(
+        cut(&view, "Above.", "Below.").to_plain(),
+        format!("Above.\n\n{shown}\n\nBelow.")
+    );
+    // Pasted into a page, the directives it shows are text there too, never carried out.
+    let asciidoc = cut(&view, "Above.", "Below.").to_asciidoc(&no_source);
+    let (pasted, _) = code_of(&self::view(&asciidoc));
+    assert_eq!(pasted, shown, "{asciidoc}");
+}
+
+#[test]
+fn a_caption_is_copied_with_its_number() {
+    let text = "Above.\n\n.Uses\n|===\n|a |b\n|===\n\n.Costs\n|===\n|c |d\n|===\n\n\
+                .A sample\n====\nInside.\n====\n\n.A view\nimage::view.png[The view]\n";
+    let view = view(text);
+    assert_eq!(
+        cut(&view, "Above.", "d").to_plain(),
+        "Above.\n\nTable 1. Uses\na\tb\n\nTable 2. Costs\nc\td"
+    );
+    let copied = all(&view).to_plain();
+    assert!(
+        copied.contains("\n\nExample 1. A sample\nInside."),
+        "{copied}"
+    );
+    // A picture's is drawn below it.
+    assert!(
+        copied.ends_with("\n\nThe view\nFigure 1. A view"),
+        "{copied}"
+    );
+}
+
 #[test]
 fn a_selection_passes_through_an_include() {
     let folder = tempfile::tempdir().unwrap();
@@ -208,6 +289,11 @@ fn table_rows_are_lines_of_cells_between_tabs() {
         "Name\tUse\na b\tfirst\nc\tsecond"
     );
     assert_eq!(plain(text, "first", "c"), "first\nc");
+    let separated = ",===\nName,Use\na b,\"first, of two\"\n,===\n";
+    assert_eq!(
+        plain(separated, "Name", "of two"),
+        "Name\tUse\na b\tfirst, of two"
+    );
     let asciidoc_cell = "[cols=\"1,1a\"]\n|===\n|a\n|* one\n* two\n|===\n";
     assert_eq!(plain(asciidoc_cell, "a", "two"), "a\t* one * two");
 }

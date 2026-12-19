@@ -14414,6 +14414,42 @@ fn formatted_text_is_html_with_plain_text_beside_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn copy_puts_plain_text_alone_on_the_clipboard(cx: &mut TestAppContext) {
+    let text = "Some *bold* words.\n\n* one\n* two\n";
+    let expected = "Some bold words.\n\n* one\n* two";
+    // Nothing is written as HTML, and the clipboard holds one piece of text.
+    let alone = |cx: &mut VisualTestContext| {
+        let html = crate::rich_clipboard::WRITTEN.with(|written| written.borrow_mut().take());
+        assert_eq!(html, None);
+        let item = cx
+            .update(|_, cx| cx.read_from_clipboard())
+            .expect("something copied");
+        match item.entries() {
+            [gpui::ClipboardEntry::String(text)] => assert_eq!(text.text(), expected),
+            other => panic!("{other:?}"),
+        }
+        set_clipboard("", cx);
+    };
+    crate::rich_clipboard::WRITTEN.with(|written| written.borrow_mut().take());
+    {
+        let (_, _, visual, _, mut cx) = copy_workspace(text, &[], cx);
+        let from = drawn_point(&visual, "Some", false, &mut cx);
+        let to = drawn_point(&visual, "two", true, &mut cx);
+        drag_pointer(from, to, &mut cx);
+        cx.simulate_keystrokes("secondary-c");
+        alone(&mut cx);
+        cx.dispatch_action(crate::copying::CopyAsPlain);
+        alone(&mut cx);
+    }
+    let (_, preview, _, mut cx) = copy_preview(text, &[], cx);
+    let from = preview_point(&preview, "Some", false, &mut cx);
+    let to = preview_point(&preview, "two", true, &mut cx);
+    drag_pointer(from, to, &mut cx);
+    cx.simulate_keystrokes("secondary-c");
+    alone(&mut cx);
+}
+
+#[gpui::test]
 fn right_click_offers_the_copy_commands_everywhere(cx: &mut TestAppContext) {
     let (_, _, visual, _, mut cx) = copy_workspace(COPY_PAGE, COPY_FILES, cx);
     let from = drawn_point(&visual, "Included", false, &mut cx);
@@ -14604,6 +14640,86 @@ fn the_preview_s_text_is_selected_and_copied(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_preview_s_copy_button_copies_code_without_its_callouts(cx: &mut TestAppContext) {
+    let page = "= Page\n\n[source,sql]\n----\nSELECT a; -- <1>\n----\n<1> Here.\n\n\
+                [source,sql]\n----\ninclude::marked.sql[]\n----\n<1> There.\n\n\
+                [source,xml]\n----\n<a/> <!--1-->\n----\n<1> Everywhere.\n";
+    let files = &[("marked.sql", "SELECT 1; -- <1>\n  SELECT 2;\n")];
+    let (app, preview, id, mut cx) = copy_preview(page, files, cx);
+    let code: Vec<String> = cx.update(|_, cx| {
+        let shown = preview.read(cx).shown().cloned().unwrap();
+        (0..shown.view.blocks.len())
+            .filter(|index| {
+                let kind = &shown.view.blocks[*index].kind;
+                matches!(kind, adoc_render::ViewKind::Code { .. })
+            })
+            .map(|index| format!("copy-code-{index}"))
+            .collect()
+    });
+    assert_eq!(code.len(), 3);
+    for (selector, expected) in
+        code.into_iter()
+            .zip(["SELECT a;", "SELECT 1;\n  SELECT 2;", "<a/>"])
+    {
+        set_clipboard("", &mut cx);
+        click_drawn(selector, &mut cx);
+        assert_eq!(clipboard(&mut cx).as_deref(), Some(expected));
+        set_clipboard("", &mut cx);
+    }
+    assert_eq!(text_of(&app, id, &mut cx), page);
+}
+
+#[gpui::test]
+fn a_typeset_formula_is_copied_as_its_source(cx: &mut TestAppContext) {
+    let text = "Above.\n\n[stem]\n++++\nsqrt(4) = 2\n++++\n\nBelow.\n";
+    let expected = "Above.\n\nsqrt(4) = 2\n\nBelow.";
+    let typeset = |view: &adoc_render::ViewTree| {
+        view.blocks.iter().any(|block| {
+            matches!(
+                &block.kind,
+                adoc_render::ViewKind::Stem {
+                    rendered: adoc_render::DiagramView::Svg(_),
+                    ..
+                }
+            )
+        })
+    };
+    {
+        let (app, _, visual, _, mut cx) = copy_workspace(text, &[], cx);
+        assert!(drain_until(&app, &mut cx, |cx| {
+            cx.update(|_, cx| {
+                visual
+                    .read(cx)
+                    .shown()
+                    .is_some_and(|shown| typeset(&shown.view))
+            })
+        }));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let from = drawn_point(&visual, "Above.", false, &mut cx);
+        let to = drawn_point(&visual, "Below.", true, &mut cx);
+        drag_pointer(from, to, &mut cx);
+        cx.simulate_keystrokes("secondary-c");
+        assert_eq!(clipboard(&mut cx).as_deref(), Some(expected));
+        set_clipboard("", &mut cx);
+    }
+    let (app, preview, _, mut cx) = copy_preview(text, &[], cx);
+    assert!(drain_until(&app, &mut cx, |cx| {
+        cx.update(|_, cx| {
+            preview
+                .read(cx)
+                .shown()
+                .is_some_and(|shown| typeset(&shown.view))
+        })
+    }));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let from = preview_point(&preview, "Above.", false, &mut cx);
+    let to = preview_point(&preview, "Below.", true, &mut cx);
+    drag_pointer(from, to, &mut cx);
+    cx.simulate_keystrokes("secondary-c");
+    assert_eq!(clipboard(&mut cx).as_deref(), Some(expected));
+}
+
+#[gpui::test]
 fn a_drag_over_a_link_in_the_preview_does_not_follow_it(cx: &mut TestAppContext) {
     let (app, preview, _, mut cx) = copy_preview(
         "See xref:part.adoc[the other page] now.\n",
@@ -14686,6 +14802,7 @@ const EVERY_KIND: &str =
                 . one\n. two\n\n* [x] done\n\nterm:: description\n\n\
                 |===\n|cell |other\n|===\n\n[cols=\"1,1a\"]\n|===\n|plain\n|* inside\n|===\n\n\
                 ,===\ng,h\n,===\n\n++++\n<b>raw</b>\n++++\n\n\
+                [latexmath]\n++++\n\\notacommand{x}\n++++\n\n\
                 [subs=none]\nSome *stars*.\n\n[discrete]\n=== Discrete\n";
 
 /// Every text the page shows, whatever kind of block it is in, can be found by the pointer, in
@@ -14694,7 +14811,8 @@ const EVERY_KIND: &str =
 fn every_kind_of_text_can_be_selected(cx: &mut TestAppContext) {
     let (_, _, visual, _, mut cx) = copy_workspace(EVERY_KIND, COPY_FILES, cx);
     let texts = cx.update(|_, cx| visual.read(cx).texts_for_test());
-    assert!(texts.len() > 35, "{}", texts.len());
+    assert!(texts.len() > 36, "{}", texts.len());
+    assert!(texts.iter().any(|leaf| leaf.text == "\\notacommand{x}"));
     for (leaf, text) in texts.iter().enumerate() {
         let shown = cx.update(|window, cx| {
             visual.update(cx, |visual, cx| visual.reveal_leaf_for_test(leaf, cx));
@@ -14709,8 +14827,10 @@ fn every_kind_of_text_can_be_selected(cx: &mut TestAppContext) {
 #[gpui::test]
 fn every_kind_of_text_can_be_selected_in_the_preview(cx: &mut TestAppContext) {
     let (_, preview, _, mut cx) = copy_preview(EVERY_KIND, COPY_FILES, cx);
-    let count = cx.update(|_, cx| preview.update(cx, |preview, _| preview.texts_for_test().len()));
-    assert!(count > 35, "{count}");
+    let texts = cx.update(|_, cx| preview.update(cx, |preview, _| preview.texts_for_test()));
+    let count = texts.len();
+    assert!(count > 36, "{count}");
+    assert!(texts.iter().any(|leaf| leaf.text == "\\notacommand{x}"));
     for leaf in 0..count {
         let missing = cx.update(|window, cx| {
             preview.update(cx, |preview, cx| preview.reveal_leaf_for_test(leaf, cx));
