@@ -292,6 +292,90 @@ fn the_commands_give_the_text_for_the_clipboard() {
     }
 }
 
+#[test]
+fn code_with_directives_and_captions_is_copied_as_shown() {
+    let directory = tempfile::tempdir().unwrap();
+    let text = "= Page\n:shown:\n\nAbove.\n\n----\nfirst\nifdef::shown[]\nkept\nendif::[]\n\
+                ifdef::hidden[]\ndropped\nendif::[]\n\\include::query.sql[]\n----\n\n\
+                .Uses\n|===\n|a |b\n|===\n\nBelow.\n";
+    let (mut engine, id) = visual(directory.path(), text, FILES);
+    assert_eq!(
+        copied(&mut engine, id, "Above.", "Below.", CopyFormat::Plain),
+        "Above.\n\nfirst\nkept\ninclude::query.sql[]\n\nTable 1. Uses\na\tb\n\nBelow."
+    );
+    assert_eq!(
+        copied(&mut engine, id, "kept", "kept", CopyFormat::Plain),
+        "kept"
+    );
+}
+
+#[test]
+fn only_formatted_text_has_html() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut engine, id) = visual(directory.path(), PAGE, FILES);
+    let source = source(&engine, id, "Page", "After it all.");
+    for (format, html) in [
+        (CopyFormat::Plain, false),
+        (CopyFormat::AsciiDoc, false),
+        (CopyFormat::Markdown, false),
+        (CopyFormat::Formatted, true),
+    ] {
+        let copied = engine.copy_text(&source, format).unwrap();
+        assert_eq!(copied.html.is_some(), html, "{format:?}");
+    }
+}
+
+#[test]
+fn copying_leaves_the_undo_history_alone() {
+    let directory = tempfile::tempdir().unwrap();
+    let before = "One.\n\nTwo.\n";
+    let after = "Zero. One.\n\nTwo.\n";
+    let (mut engine, id) = visual(directory.path(), before, &[]);
+    let copy = |engine: &mut Engine| {
+        for command in [
+            ids::EDIT_COPY_PLAIN,
+            ids::EDIT_COPY_ASCIIDOC,
+            ids::EDIT_COPY_MARKDOWN,
+            ids::EDIT_COPY_FORMATTED,
+        ] {
+            let args = CommandArgs::Copy(source(engine, id, "One.", "Two."));
+            let outcome = engine.invoke(command, args).unwrap();
+            assert!(
+                matches!(outcome, CommandOutcome::Copied(_)),
+                "{command:?}: {outcome:?}"
+            );
+        }
+    };
+    let state = |engine: &Engine| {
+        let document = engine.document(id).unwrap();
+        (document.text.to_string(), document.dirty)
+    };
+    let undo = |engine: &mut Engine, command| {
+        engine.invoke(command, CommandArgs::Document(id)).unwrap();
+    };
+    copy(&mut engine);
+    assert_eq!(state(&engine), (before.to_owned(), false));
+    engine
+        .invoke(
+            ids::EDIT_REPLACE_RANGE,
+            CommandArgs::Text {
+                id,
+                range: adoc_core::SourceRange::new(0, 0),
+                text: "Zero. ".to_owned(),
+            },
+        )
+        .unwrap();
+    copy(&mut engine);
+    assert_eq!(state(&engine), (after.to_owned(), true));
+    // One undo takes the edit back, as copying added no step of its own.
+    undo(&mut engine, ids::EDIT_UNDO);
+    assert_eq!(state(&engine).0, before);
+    // And copying then leaves what can be done again.
+    copy(&mut engine);
+    undo(&mut engine, ids::EDIT_REDO);
+    assert_eq!(state(&engine).0, after);
+}
+
 /// Every text block the editor draws itself is a leaf of the page, each a different one, so no
 /// text is left out of a copy or copied twice.
 #[test]
