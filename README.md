@@ -2,6 +2,17 @@
 
 Forge your documentation in real time.
 
+[![CI](https://github.com/bovinemagnet/AdocFoundry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bovinemagnet/AdocFoundry/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/bovinemagnet/AdocFoundry?color=2ea043)](https://github.com/bovinemagnet/AdocFoundry/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/bovinemagnet/AdocFoundry/total?color=2ea043)](https://github.com/bovinemagnet/AdocFoundry/releases)
+[![MSRV](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbovinemagnet%2FAdocFoundry%2Fmain%2FCargo.toml&query=%24.workspace.package%5B%27rust-version%27%5D&label=MSRV&logo=rust&logoColor=white&color=dea584)](Cargo.toml)
+[![GPUI](https://img.shields.io/badge/UI-GPUI-c4642d)](https://www.gpui.rs/)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-3b3b3b)](#installing)
+[![Homebrew](https://img.shields.io/badge/Homebrew-tap-fbb040?logo=homebrew&logoColor=white)](https://github.com/bovinemagnet/homebrew-tap)
+[![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-2ea043)](Cargo.toml)
+[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-2ea043)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-Antora-8250df)](https://bovinemagnet.github.io/AdocFoundry)
+
 AdocFoundry is a native desktop editor for AsciiDoc documentation laid out the Antora way, written in Rust for macOS, Linux and Windows. It is a thin GPUI application over a headless engine, and the same engine powers a command-line checker (`adocfoundry-cli`) and a language server (`adoc-ls`) for other editors.
 
 The user and developer documentation is published at <https://bovinemagnet.github.io/AdocFoundry>, built from `src/docs` by `.github/workflows/docs.yml` on every change to `main`.
