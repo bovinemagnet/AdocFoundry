@@ -157,14 +157,14 @@ include::example$release-pipeline.mmd[]
 |Job |Output
 
 |`macos-build`
-|A matrix over `aarch64-apple-darwin` and `x86_64-apple-darwin`, which builds each target on its own `macos-15` runner at the same time, with a limit of 75 minutes (#391).
-v0.8.0 built both targets one after the other on one runner, which took 68 of the job's 75 minutes and made the release take 77 minutes from tag to publication.
-Each job reports its executables' sizes with `packaging/binary-sizes.py` and uploads the four executables as the artefact `macos-binaries-<target>`, kept for one day.
-The `aarch64-apple-darwin` job also runs `cargo xtask notices` and adds `THIRD-PARTY-NOTICES.txt` to its artefact.
+|Builds `aarch64-apple-darwin` alone, on one `macos-15` runner and with no matrix, with a limit of 75 minutes (#391, #494).
+The app is built for Apple silicon only; earlier releases were universal.
+The job reports its executables' sizes with `packaging/binary-sizes.py`, runs `cargo xtask notices` and uploads the four executables and `THIRD-PARTY-NOTICES.txt` as the artefact `macos-binaries`, kept for one day.
 
 |`macos`
 |Needs `version` and `macos-build`, has a limit of 45 minutes and builds nothing.
-It downloads both architectures' artefacts and joins them with `lipo` into universal binaries, setting the executable bit again, which artefacts drop.
+It downloads the artefact and copies the four executables into `dist/`, setting the executable bit again, which artefacts drop.
+Nothing is joined with `lipo`.
 It puts the notices at `target/THIRD-PARTY-NOTICES.txt` for `bundle.sh`, then runs `packaging/macos/bundle.sh` to make the `.app` and the DMG, with the tools beside the app in `Contents/MacOS`. The tools are signed separately with the hardened runtime and a timestamp, then the app.
 The app is notarised and stapled, then the DMG is signed, notarised and stapled.
 The tool archives carry the signed tools from the bundle.
@@ -304,7 +304,9 @@ On macOS the certificate is imported into a temporary keychain that the job dele
 === Updates
 
 The app updates itself from the published DMG and MSI, checked against `SHA256SUMS` and the installers' signatures.
-Asset names must therefore stay as they are: `AdocFoundry-<version>-macos-universal.dmg`, `adocfoundry-<version>-<arch>.msi` and `SHA256SUMS`.
+The updater takes `AdocFoundry-<version>-macos-arm64.dmg` on Apple silicon, or the `AdocFoundry-<version>-macos-universal.dmg` of releases before #494.
+On an Intel Mac it reports that a release with only the arm64 DMG does not run there, instead of offering *Update…*.
+Asset names must therefore otherwise stay as they are: `AdocFoundry-<version>-macos-arm64.dmg`, `adocfoundry-<version>-<arch>.msi` and `SHA256SUMS`.
 The WiX source must keep its `MajorUpgrade` and upgrade code, which the xtask test `msi_has_a_major_upgrade` checks.
 The update passes `APPLICATIONFOLDER` (the folder holding `bin\adocfoundry.exe`) to `msiexec`, so the new version installs where the old one is; keep that property's name.
 
@@ -355,7 +357,7 @@ Its signature checks, and where it finds the licence, have unit tests in `packag
 `packaging/test_ci_result.py` tests the decisions of `packaging/ci-result.py`.
 `packaging/test_workflows.py` checks that `release.yml` calls `ci.yml` only when the run on `main` did not pass (`test_ci_that_passed_on_main_is_not_run_again`) and that `publish` needs `ci-passed`, `ci` and `smoke`.
 It also checks that the `version` job precedes every build (`test_tag_check_precedes_build`), that `publish` uses the changelog section, and that the smoke test is given the tag's version.
-It checks that the two macOS architectures build at once (`test_the_macos_architectures_build_at_once`) and that `publish` downloads only the packages (`test_only_the_packages_are_published`).
+It checks that the macOS app is built for Apple silicon alone, with no `lipo`, no `x86_64` target and arm64 asset names (`test_the_macos_app_is_built_for_apple_silicon_alone`) and that `publish` downloads only the packages (`test_only_the_packages_are_published`).
 The `lint` job runs them with `python3 -m unittest discover -s packaging -p 'test_*.py'`.
 
 === The Flatpak manifest

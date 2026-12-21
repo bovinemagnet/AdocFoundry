@@ -239,6 +239,7 @@ Implementation notes, as each package lands:
 | The old bundle (WP 6.5) | moved to the Trash | deleted by the relaunch step once the app has exited | The swap renames within the bundle's folder, so it never crosses volumes; the running app keeps its open files. |
 | The Windows installer (WP 6.5) | the app spawns `msiexec /i <msi> /passive` detached, then quits | as the app quits, a detached PowerShell step (its script given with `-EncodedCommand`) waits for the app's process to exit, runs `msiexec` with `APPLICATIONFOLDER` set to the installed folder, and starts the app again unless the installer is restarting Windows | Started while the app ran, the installer could meet its files in use, and nothing started the new version (#427). The encoded script keeps paths out of any command line's quoting. |
 | Installers (WP 6.5) | — | the macOS and Windows installers are compiled on every platform and chosen at run time | Every CI platform type-checks both; only the platform's own runs. |
+| macOS package (WP 6.5, #494) | the universal DMG | the arm64 DMG on Apple silicon, else the universal DMG of the releases before it; an Intel Mac is told a release with only the arm64 DMG does not run on it | Releases are built for Apple silicon alone; an arm64 app would not start on an Intel Mac. |
 
 ## 10. Implementation Sequence
 

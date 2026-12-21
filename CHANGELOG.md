@@ -7,6 +7,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ### Changed
 
 - Ready for macOS releases built for Apple silicon alone (#494). *Update…* takes the arm64 DMG they will publish, and still the universal DMG of releases before them. On an Intel Mac, a release with no universal DMG is announced with the reason it is not offered, instead of an *Update…* that would fail. *Update…* is now offered only when the release publishes this installation's package as well as its checksums.
+- The macOS app is built for Apple silicon alone (#494): the DMG is `AdocFoundry-<version>-macos-arm64.dmg` and the tools' archives are `<bin>-<version>-macos-arm64.tar.gz`. The release before this one is the last for Intel Macs, and the first whose *Update…* can install this one: from it, an Apple silicon Mac updates as before and an Intel Mac is told this release does not run on it. A Mac with an earlier release offers *Update…* but cannot find the new DMG, so download this release by hand.
 
 ### Fixed
 

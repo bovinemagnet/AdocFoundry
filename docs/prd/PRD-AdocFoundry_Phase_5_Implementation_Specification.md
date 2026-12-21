@@ -316,6 +316,7 @@ Implementation notes, as each package lands:
 | Smoke test (WP 5.8) | every binary's `--version`, the app on a fixture, a CLI export, both servers' initialise and shutdown | `packaging/smoke-test.py`, run by the release workflow's `smoke` job on each platform's downloaded artefacts (the mounted DMG, the unpacked zip, the unpacked deb) before `publish`; the app gains `--version`; on Linux the app's launch is left to manual QA | A hosted Linux runner has no GPU for the app's Vulkan renderer. |
 | Flatpak (WP 5.8) | checked against the release | the Linux release job checks that the manifest installs the four binaries and builds `adoc-ls` with its features | Building the Flatpak itself needs flatpak-builder and a vendored source list, outside the workflow. |
 | Documentation version (WP 5.8) | the documentation site's version | the site stays unversioned, showing `0.1.0` as its display version | A versioned component would move every page's URL. |
+| macOS package (#494) | a universal DMG | a DMG for Apple silicon alone, `AdocFoundry-<version>-macos-arm64.dmg`, and tool archives `<bin>-<version>-macos-arm64.tar.gz` | The Intel build was never tested; see the Phase 1 notes. |
 
 ## 13. Implementation Sequence
 
