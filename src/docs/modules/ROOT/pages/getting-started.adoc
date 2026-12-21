@@ -16,7 +16,9 @@ AdocFoundry needs no Ruby, Node.js or Java at run time.
 
 === macOS
 
-Download `AdocFoundry-<version>-macos-universal.dmg`, open it and drag AdocFoundry to Applications.
+AdocFoundry is built for Macs with Apple silicon.
+Download `AdocFoundry-<version>-macos-arm64.dmg`, open it and drag AdocFoundry to Applications.
+There is no build for Intel Macs, which stay on the last release with a universal DMG.
 
 Alternatively, install it with Homebrew from the `bovinemagnet/tap` tap (https://github.com/bovinemagnet/homebrew-tap).
 This needs macOS 13 or later.
@@ -27,7 +29,7 @@ brew install --cask bovinemagnet/tap/adocfoundry
 ----
 
 You can also add the tap first with `brew tap bovinemagnet/tap`, then run `brew install --cask adocfoundry`.
-The cask installs the same signed, notarised universal DMG from the GitHub release into `/Applications/AdocFoundry.app`.
+The cask installs the same signed, notarised Apple silicon DMG from the GitHub release into `/Applications/AdocFoundry.app`.
 It also links `adocfoundry-cli`, `adoc-ls` and `adoc-mcp` from inside the app bundle into Homebrew's `bin`, so they are on your `PATH` without further steps.
 
 To remove the app and those links, run the following.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds AdocFoundry.app and a DMG from a universal binary, with the command-line tools beside
+# Builds AdocFoundry.app and a DMG from an Apple silicon binary, with the command-line tools beside
 # the app in Contents/MacOS.
 #
-# usage: packaging/macos/bundle.sh <universal-binary> <version> <output-dir> [<tool>...]
+# usage: packaging/macos/bundle.sh <binary> <version> <output-dir> [<tool>...]
 #
 # With APPLE_SIGNING_IDENTITY set (a Developer ID Application identity in a keychain), every
 # executable is signed with the hardened runtime and a secure timestamp; with APPLE_ID,
@@ -99,7 +99,7 @@ else
   codesign --force --deep --sign - "$app"
 fi
 
-dmg="$out/AdocFoundry-$version-macos-universal.dmg"
+dmg="$out/AdocFoundry-$version-macos-arm64.dmg"
 rm -f "$dmg"
 hdiutil create -volname AdocFoundry -srcfolder "$app" -ov -format UDZO "$dmg"
 

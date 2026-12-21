@@ -313,7 +313,7 @@ Phase 1 is mostly a shell around code that exists: the deliverable is a GPUI app
 | 1.6 | Link following and navigation stack | 1.5 |  |
 | 1.7 | Cross-component and cross-version resolution in `adoc-antora` | 1.3 | Model already carries both; implement selection rules and `page-aliases` |
 | 1.8 | Find/replace and page rename | 1.5 | First mutating command; exercises undo |
-| 1.9 | Packaging and CI matrix (macOS universal, Windows x64/ARM64, Linux x86\_64/aarch64) | 1.1 | Early, so platform bugs surface before Phase 2 |
+| 1.9 | Packaging and CI matrix (macOS Apple silicon, universal before #494; Windows x64/ARM64, Linux x86\_64/aarch64) | 1.1 | Early, so platform bugs surface before Phase 2 |
 
 **Done when** a user can open the Antora docs repo of a real project, click through every link in its nav without a broken target, and the LSP handlers report the same diagnostics the Zed extension reports for the same files.
 

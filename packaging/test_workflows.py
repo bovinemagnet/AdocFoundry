@@ -98,19 +98,25 @@ class ReleaseWaitsForCi(unittest.TestCase):
         for name in ["ci", "macos-build", "macos", "windows", "linux", "flatpak"]:
             self.assertIn("version", needs(release[name]), f"{name} waits for the version check")
 
-    def test_the_macos_architectures_build_at_once(self):
-        # Built one after the other they were most of a release's time (#391): each now builds
-        # on its own runner, and `macos` joins them into universal binaries.
-        release = jobs(read("release.yml"))
+    def test_the_macos_app_is_built_for_apple_silicon_alone(self):
+        # Only Apple silicon is built (#494): the Intel build was compiled at release time and
+        # never tested. `macos-build` builds on its own runner and `macos` packages what it built.
+        text = read("release.yml")
+        release = jobs(text)
         build = "\n".join(release["macos-build"])
-        self.assertRegex(build, r"target: \[aarch64-apple-darwin, x86_64-apple-darwin\]")
+        self.assertIn("TARGET: aarch64-apple-darwin", build)
         self.assertIn('cargo build --release --target "$TARGET"', build)
-        self.assertIn("name: macos-binaries-${{ matrix.target }}", build)
-        join = "\n".join(release["macos"])
+        self.assertIn("name: macos-binaries", build)
+        package = "\n".join(release["macos"])
         self.assertIn("macos-build", needs(release["macos"]))
-        self.assertIn("lipo -create", join)
-        self.assertIn("pattern: macos-binaries-*", join)
-        self.assertNotIn("cargo build", join, "the join builds nothing")
+        self.assertIn("name: macos-binaries", package)
+        self.assertNotIn("cargo build", package, "packaging builds nothing")
+        for gone in ["x86_64-apple-darwin", "lipo", "macos-universal"]:
+            self.assertNotIn(gone, text)
+        self.assertIn('"dist/$bin-$version-macos-arm64.tar.gz"', package)
+        bundle = read_root("packaging/macos/bundle.sh")
+        self.assertIn('dmg="$out/AdocFoundry-$version-macos-arm64.dmg"', bundle)
+        self.assertNotIn("universal", bundle)
 
     def test_the_app_is_built_apart_from_the_other_binaries(self):
         # Built together, the command-line tools would take the app's features (collaboration
